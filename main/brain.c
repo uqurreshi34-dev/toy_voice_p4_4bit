@@ -361,7 +361,7 @@ static float swap(char x, char y) {
     for (const char *p = PAIRS; *p; p += p[2] ? 3 : 2) if ((p[0] == x && p[1] == y) || (p[0] == y && p[1] == x)) return .5f;
     return 1;
 }
-static float drop(char c) { return vowel(c) || (c && strchr("rhw", c)) ? .5f : 1; }
+static float drop(char c) { return c == '\'' ? 0 : vowel(c) || (c && strchr("rhw", c)) ? .5f : 1; }
 static float unlike(const char *a, const char *z) {                       /* 0: the same, 1: nothing in common */
     float d[2][24]; const size_t n = strlen(a), m = strlen(z);
     if (!n || !m || n > 23 || m > 23) return 1;
@@ -520,6 +520,27 @@ static void animal(brain_t *b) {
     if (has(b, "a") || has(b, "the")) if (!has(b, "an animal") && !has(b, "animal noise") && !has(b, "animal sound")) { own(b, L_ANIMAL_UNKNOWN, NULL); return; }
     own(b, L_ANIMAL, str(b, AT(pair_t, S_ANIMAL)[rnd(b, N(pair_t, S_ANIMAL))].answer));
 }
+/* A go that is not one of the answers, but sounds like one: a child who says 'a clock' and is heard as 'oclock' was right.
+   The last words are taken together, as many as the answer has or one more, because the ear may cut words elsewhere.
+   Of all the answers she knows, the nearest must be this riddle's. How near: on children's misheard words this forgives
+   one small slip in a short word, and next to no other word passes. Returns which answer it is, or -1. */
+#define NEAR_ENOUGH .17f
+static int sounds_right(const brain_t *b, const riddle_t *r) {
+    int best = -1; float least = NEAR_ENOUGH;
+    for (int k = 0; k < N(pair_t, S_RIGHT); k++) {
+        const char *p = str(b, AT(pair_t, S_RIGHT)[k].text); char want[24], said[24]; size_t n = 0; int words = 1;
+        for (; *p && n < sizeof want - 1; p++) { if (*p == ' ') words++; else want[n++] = *p; }
+        want[n] = 0;
+        if (*p) continue;
+        for (int from = b->nw - 1; from >= 0 && from >= b->nw - words - 1; from--) {
+            size_t l = 0; int fits = 1;
+            for (int i = from; i < b->nw && fits; i++) { const size_t m = strlen(b->w[i]); fits = l + m < sizeof said; if (fits) memcpy(said + l, b->w[i], m + 1), l += m; }
+            const float f = fits ? unlike(said, want) : 1;
+            if (f < least || (f == least && best < 0)) least = f, best = k;
+        }
+    }
+    return best >= (int)r->first && best < (int)(r->first + r->count) ? best - (int)r->first : -1;
+}
 static void riddle(brain_t *b) {
     int n = N(riddle_t, S_RIDDLE), left = 0, i = 0;
     if (n > 32) n = 32;
@@ -661,6 +682,10 @@ static int quick(const brain_t *b, int intent) {                          /* ans
     uint32_t d = AT(route_t, S_ROUTE)[intent].what;
     return d == DO_FACTS || d == DO_MATHS || d == DO_SPELLING || d == DO_TIME || d == DO_DATE || d == DO_REPEAT || d == DO_LOUDER || d == DO_QUIETER;
 }
+static void solved(brain_t *b, const riddle_t *r, int g) {               /* g: which of its answers it was */
+    const pair_t *fit = AT(pair_t, S_RIGHT) + r->first;
+    say2(b, AT(model_t, S_MODEL)->intents + (g ? L_RIDDLE_ALSO : L_RIDDLE_RIGHT), str(b, fit[0].answer), str(b, fit[g].answer));
+}
 brain_result_t brain_hear(brain_t *b, const char *said) {
     brain_result_t r = {.act = BRAIN_QUIET, .reply = b->out}; const model_t *m = AT(model_t, S_MODEL); const char *a;
     b->out[0] = 0; split_words(b, said ? said : ""); hear_numbers(b); hear_sum(b);
@@ -674,7 +699,7 @@ brain_result_t brain_hear(brain_t *b, const char *said) {
         while (g < (int)R.count && !has(b, str(b, fit[g].text))) g++;
         if (g < (int)R.count && (i < 0 || !(ruled ? firm(b, i) : new_question(b, i)))) {
             b->riddle = -1; b->unsure = 0; r.act = BRAIN_SPEAK; r.by = BRAIN_BY_GAME; r.sure = 1;
-            say2(b, m->intents + (g ? L_RIDDLE_ALSO : L_RIDDLE_RIGHT), str(b, fit[0].answer), str(b, fit[g].answer)); goto done;
+            solved(b, &R, g); goto done;
         }
         if (gives_up(b) && (i < 0 || !(ruled ? firm(b, i) : new_question(b, i)))) goto give_answer;
     }
@@ -694,6 +719,8 @@ give_answer:
             int gave_up = gives_up(b) || (i >= 0 && AT(route_t, S_ROUTE)[i].what == DO_NO);
             if (strict && !gave_up && b->nw > 3 && !one_of(b, brain_info(b, "guess"), 1) && !one_of(b, brain_info(b, "guess_or_request"), 1)) return r;   /* no guess sounds like this */
             b->riddle = -1; b->unsure = 0; r.act = BRAIN_SPEAK; r.by = BRAIN_BY_GAME;
+            const riddle_t *asked = AT(riddle_t, S_RIDDLE) + playing; const int near = gave_up ? -1 : sounds_right(b, asked);
+            if (near >= 0) { r.sure = 1; solved(b, asked, near); goto done; }
             own(b, gave_up ? L_RIDDLE_GIVE_UP : L_RIDDLE_WRONG, str(b, AT(pair_t, S_RIGHT)[AT(riddle_t, S_RIDDLE)[playing].first].answer));
             for (int k = 0; k < N(route_t, S_ROUTE); k++) if (AT(route_t, S_ROUTE)[k].what == DO_RIDDLE) b->ask = k;      /* a yes now means another riddle */
             goto done;

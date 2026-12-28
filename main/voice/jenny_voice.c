@@ -290,6 +290,13 @@ static void end_piece(out_t *out, int pause)
     out->in_tail = 0;
     out->joining = pause >= 0;
     out->pause = pause - keep;
+    // The speaker gets the pause now, all but what the next piece may fill itself: it plays on while that one is made.
+    const int now = out->joining ? out->pause - KEEP : 0;
+    if (now > 0) {
+        emit_silence(out, now);
+        out->pause -= now;
+        if (out->stats) out->stats->left_out -= now;
+    }
 }
 
 static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_ids, int lead_in, double speed,

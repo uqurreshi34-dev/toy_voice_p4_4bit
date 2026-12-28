@@ -1,0 +1,39 @@
+# While a riddle waits. Its first words | what the ear heard | right, wrong, or other (something else to do).
+# Heard on the board, 28 Dec 2026:
+What has hands | oclock | right
+What is full of holes | sponge | right
+# One small slip, a word cut elsewhere, or a little word stuck to it:
+What has hands | o'clock | right
+What has hands | is it oclock | right
+What has hands | a cl ock | right
+What has hands | a clack | right
+What has hands | a wotch | right
+What has a neck | a bottel | right
+What gets wetter | a towl | right
+What has lots of teeth | acomb | right
+What goes up | you are rage | right
+What has one eye | a neadle | right
+What can you catch | a could | right
+What is full of holes | a spunge | right
+What has four legs | a toble | right
+What has to be broken | an agg | right
+# The words themselves:
+What has hands | a clock | right
+What has four legs | a bed | right
+What has to be broken | eggs | right
+# Wrong is wrong, also when it is the answer to another riddle or only rhymes:
+What has hands | a sock | wrong
+What has hands | a spoon | wrong
+What has hands | a glove | wrong
+What has hands | a bottle | wrong
+What has hands | a bottel | wrong
+What has to be broken | a leg | wrong
+What can you catch | gold | wrong
+What gets wetter | the moon | wrong
+What has a neck | a kettle | wrong
+What has hands | i give up | wrong
+What has hands | no | wrong
+# Something else is still done:
+What has four legs | tell me a joke | other
+What has four legs | i feel bad | other
+What can you catch | what is two plus four | other
