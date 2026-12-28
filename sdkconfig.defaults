@@ -1,0 +1,33 @@
+# Waveshare ESP32-P4-NANO-WIFI6-DB, chip revision v3.2.
+CONFIG_IDF_TARGET="esp32p4"
+# v3 chips must NOT select the "less than v3" option, or the board will not boot.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_400=y
+CONFIG_SPIRAM=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# A run takes long stretches of pure maths; the task watchdog would only add noise.
+CONFIG_ESP_TASK_WDT_INIT=n
+
+# Speed, as in Jenny's bench (none of these change the maths): program and weights copied to PSRAM at
+# boot, a 256 KB cache, and PSRAM at 250 MHz (v3 chips only).
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_SPIRAM_SPEED_250M=y
+
+# The two small listening models (35,000 multiplications every 30 ms) run on TensorFlow's plain kernels: the same
+# answers as on a PC, and no second vector library beside the ear's.
+CONFIG_ESP_TFLITE_MICRO_USE_ESP_NN=n
+
+# PSRAM is read 128 bytes at a time instead of 64: far fewer waits for the big tables.
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
+
+# The ear's tables are unpacked into a fixed place in PSRAM.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# espeak-ng's data has long names; its files are read from memory at the start.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y

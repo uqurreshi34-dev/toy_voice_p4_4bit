@@ -1,0 +1,6 @@
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0x220000
+# What the toy knows, packed small: the ear's tables and the brain's pack (tools/make_packs.py)
+packs,    data, 0x40,    0x230000, 0xDD0000

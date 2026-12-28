@@ -1,0 +1,9 @@
+// espeak-ng 1.52.0 build options for the ESP32-P4: text to phonemes only (no audio back ends).
+#define HAVE_MKSTEMP 1
+#define USE_ASYNC 0
+#define USE_KLATT 0
+#define USE_LIBPCAUDIO 0
+#define USE_LIBSONIC 0
+#define USE_MBROLA 0
+#define USE_SPEECHPLAYER 0
+#define PACKAGE_VERSION "1.52.0"

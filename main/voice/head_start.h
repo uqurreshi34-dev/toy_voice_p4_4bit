@@ -1,0 +1,14 @@
+// A long answer is made in pieces, and each new piece takes a while before its first sound. When the pieces before it are
+// too short to cover that, the speaker has to begin a little later, so that it never waits in the middle.
+#pragma once
+
+typedef struct {
+    int piece_ms, chunk_ms;           // how long she takes: before a piece's first chunk, and for each chunk
+    int chunk_sound_ms, gap_ms;       // sound in a whole chunk, and the pause between two pieces
+    int left_out_ms;                  // silence taken off the very beginning: sound that is not there to cover anything
+    int spare_ms;
+} head_start_t;
+
+// ms to hold back from the moment her first chunk is ready. first_sound_ms: how much sound the first piece makes (known);
+// letters: how long the text of each piece is (the later pieces are guessed from it).
+int head_start_ms(const head_start_t *how, int first_sound_ms, const int *letters, int pieces);

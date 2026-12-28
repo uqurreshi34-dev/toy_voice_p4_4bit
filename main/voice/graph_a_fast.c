@@ -1,0 +1,2084 @@
+// Auto-generated model body (target=esp32p4, simd=True). Do not edit.
+#include "model.h"
+#include "room.h"  // the scratch space is shared
+#define p4_scr_a (*(uint8_t (*)[ROOM_SCRATCH_BYTES])room_scratch(0))
+#define p4_scr_b (*(uint8_t (*)[ROOM_SCRATCH_BYTES])room_scratch(1))
+#define p4_scr_acc (*(uint8_t (*)[ROOM_SCRATCH_BYTES])room_scratch(2))
+#include "fast_conv.h"
+#include "fast_int8.h"
+#include "fast_matmul.h"
+#include "two_cores.h"
+#include <string.h>
+// Made by tools/make_fast.py from main/graph_a/model.c: float Conv1D,
+// ConvTranspose1D and MatMul call fast_conv.c / fast_matmul.c, int8 Conv1D calls go
+// through fast_int8.c, element-by-element steps run half on each core. The same
+// outputs as model.c. Do not edit.
+typedef struct { void* a[8]; } Ptrs;
+// lroundf: to the nearest whole number, halves away from zero.
+static inline __attribute__((always_inline)) int nearest(float x) {
+#ifdef __riscv
+  int n; __asm__("fcvt.w.s %0, %1, rmm" : "=r"(n) : "f"(x)); return n;
+#else
+  return (int)lroundf(x);
+#endif
+}
+
+// Gather node_embedding axis=0  data[178, 96] idx[1, 128] -> outer=1 nidx=128 inner=96
+void op_node_embedding(const float* data, const int64_t* idx, float* y) {
+  const int OUTER=1, DIM=178, INNER=96, NIDX=128;
+  for(int o=0;o<OUTER;++o)
+    for(int j=0;j<NIDX;++j){
+      int g=(int)idx[j]; if(g<0) g+=DIM;
+      if(g<0) g=0; else if(g>=DIM) g=DIM-1;      /* never read out of bounds */
+      const float* s=data+((long)o*DIM+g)*INNER;
+      float* d=y+((long)o*NIDX+j)*INNER;
+      for(int k=0;k<INNER;++k) d[k]=(float)s[k];
+    }
+}
+
+// Transpose Transpose perm=[0, 2, 1]
+void op_Transpose(const float* x, float* y) {
+  for(int i0=0;i0<1;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<1;++i2)
+        y[i0*128+i1*1+i2*1]=x[i0*128+i1*1+i2*128];
+}
+
+// Unsqueeze node_unsqueeze_1 n=128 (copy)
+void op_node_unsqueeze_1(const float* x, float* y) {
+  for(int i=0;i<128;++i) y[i]=x[i];
+}
+
+// Unsqueeze node_unsqueeze n=128 (copy)
+void op_node_unsqueeze(const float* x, float* y) {
+  for(int i=0;i<128;++i) y[i]=x[i];
+}
+
+// Mul node_mul (x * inlined const)
+static void op_node_mul_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float k=9.797959327697754f;
+  for(int i=i0;i<i1;++i) y[i]=a[i]*k;
+}
+void op_node_mul(const float* a, float* y) {
+  Ptrs p={{(void*)a, (void*)y}};
+  two_cores_run(op_node_mul_half, &p);
+}
+
+// Mul node_mul_2 (elementwise)
+void op_node_mul_2(const float* a, const float* b, float* y) {
+  for(int i=0;i<16384;++i) y[i]=a[i%128]*b[((i/128)%128)];
+}
+
+// Mul node_mul_1 (elementwise)
+void op_node_mul_1(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[((i/96)%128)];
+}
+
+// Equal node_eq  a[1, 1, 128, 128] b[1] -> [1, 1, 128, 128]  (bool as float 0/1)
+void op_node_eq(const float* a, float* y) {
+  static const float b[1] = {0.0f};
+  int n=0;
+  for(int i0=0;i0<1;++i0)
+    for(int i1=0;i1<1;++i1)
+      for(int i2=0;i2<128;++i2)
+        for(int i3=0;i3<128;++i3) {
+          y[n]=((float)a[n]==(float)b[0])?1.0f:0.0f;
+          ++n; }
+}
+
+// Mul node_mul_3 (elementwise)
+void op_node_mul_3(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[((i/96)%128)];
+}
+
+// Transpose Transpose_token_1 perm=[0, 2, 1]
+static void op_Transpose_token_1_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_Transpose_token_1(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_Transpose_token_1_half, &p);
+}
+
+// QuantizeLinear mul_3_QuantizeLinear
+static void op_mul_3_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.05265670642256737f; const int z=33;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_3_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_3_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=33,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.003417667690077664f,0.002790052483985667f,0.003485179891959051f,0.002420128090679368f,0.0028172660417969337f,0.001879776800337826f,0.003376437580049596f,0.002340191305895065f,0.0027127674447412565f,0.0019208997290341915f,0.00270575238176239f,0.002253557032448051f,0.0021903090340859993f,0.002486037822805771f,0.00250456341809533f,0.0025477140844111755f,0.0025930311710014994f,0.002525623973531099f,0.0024608229343197232f,0.0037483334951992496f,0.0035047624462831027f,0.003089211843644868f,0.002527566042917713f,0.0028000368668205803f,0.0035355546056424583f,0.0026481730849437007f,0.002240693992102186f,0.0020751363544910502f,0.0024859737957259012f,0.003015702609354546f,0.0030661034460865402f,0.0031613298975437768f,0.002452028942953751f,0.002368642891322697f,0.003659781738764291f,0.002263397482407417f,0.003459243546337029f,0.003073594870539639f,0.0032713332868183494f,0.0024838268396837034f,0.002599080705615928f,0.0023204102676234167f,0.0024540614185771413f,0.0025483072312790906f,0.0019931683746249543f,0.0021662340837299556f,0.002689357095474262f,0.0028996153669507345f,0.003625169467711577f,0.004233352711171376f,0.0029521439516009655f,0.0030250602951316925f,0.0028870601688048845f,0.0024980677427883682f,0.0031280821716172503f,0.00322207674205779f,0.0024317149432692654f,0.004637937780002771f,0.003633199744068861f,0.0025830941682056896f,0.003266343528429928f,0.0028368245219389542f,0.002608177929232164f,0.0025582560150575963f,0.0030456757343082057f,0.004372160859246143f,0.002956960580765419f,0.0034174717672132617f,0.002793926890642755f,0.002831303082679293f,0.0023432804844446286f,0.0029230825722646532f,0.0031320159954044574f,0.0029863597669751254f,0.0024775007080842367f,0.003649632678279952f,0.003301646267511959f,0.0032569113151318125f,0.0035187403261436622f,0.0027937478709274387f,0.002158209953972339f,0.002266711267953164f,0.003139359901465536f,0.0030299412074843357f,0.002829753371238122f,0.003813957410441113f,0.0024450497351396114f,0.0032495569086296353f,0.003040635778689166f,0.003934134446598694f,0.0031079451427815253f,0.0028588234582572966f,0.003519252798890941f,0.00300203308391064f,0.0035917165990211474f,0.003068779521916783f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_quant");
+}
+// Conv1D node_conv1d_1_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_1_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=33,W_ZP=0,Y_ZP=1;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0026363980805772613f,0.00286482866740587f,0.002298639974219761f,0.004023344617643093f,0.003017795344287539f,0.0027857979707580152f,0.0021098433698258636f,0.0026204292984913107f,0.0028615282615917456f,0.0029020365944053238f,0.0025542802283880415f,0.002677808420801668f,0.00409986871381524f,0.0030271499714403477f,0.0024933241299439405f,0.0031252817303466136f,0.004105225444216288f,0.004231497747932734f,0.0027869180805524733f,0.002186167801635689f,0.0036904781668597023f,0.002964550705649947f,0.0033164971120094623f,0.0026605746934117744f,0.0023680933318258506f,0.0033830947597627108f,0.0037293464861990464f,0.0036406448047696257f,0.0025024084945212614f,0.0025225743525102073f,0.0022775876355747723f,0.0033821025030896902f,0.0030846542782111642f,0.003130055722232113f,0.0031622198799816674f,0.0022552359016386595f,0.0038597248887396658f,0.00274786198452244f,0.002715915201339885f,0.0025324442738374644f,0.002725481865737735f,0.0026700819194514606f,0.003331930706266395f,0.0027565972397226276f,0.00299148865478087f,0.0037374810500734644f,0.002269166797158994f,0.0030912519359673468f,0.002819273168864782f,0.0031068162946122396f,0.002344468161391771f,0.003282134462824478f,0.002309050663303537f,0.004317274819534952f,0.0020017296058312314f,0.0039776656328803514f,0.003151429755827817f,0.002154369735651315f,0.0027474340283436607f,0.002449133044979642f,0.005295526359738535f,0.004012008145805223f,0.004988785129515256f,0.0036451611495679007f,0.003850440859800023f,0.003494691854151285f,0.002614586386581037f,0.003116465930105976f,0.0025335245963227847f,0.002537449954017031f,0.004130671854465615f,0.0036188212231017688f,0.0026117265524339553f,0.00268808737507531f,0.0034261591845828757f,0.0026439103612325354f,0.003241339612863996f,0.002089235969747701f,0.0024633834520007996f,0.0031101579433687634f,0.0035116803073366744f,0.003788464119834309f,0.002901976185624986f,0.0037477289508375347f,0.0029239535792074385f,0.0023678220988281886f,0.00266697923715531f,0.003172157973466655f,0.0038925152113970596f,0.003235707525171046f,0.0036101931995518193f,0.002846866152963225f,0.003422713943259267f,0.0031865663166966486f,0.002648868490725571f,0.002602367800986907f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_1_quant");
+}
+// Conv1D node_conv1d_2_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_2_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=33,W_ZP=0,Y_ZP=-12;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.004276995266310757f,0.0034122248768037097f,0.003371446296403905f,0.003220293046724901f,0.0033675790317164414f,0.0037601338461049154f,0.0038062896365613718f,0.004051638909412099f,0.0036919835652464133f,0.0032767559264671436f,0.0026106797807576793f,0.004302857836705541f,0.003205225661707167f,0.0033254842768344595f,0.003286945883561764f,0.0036064941871057706f,0.0034434989000766934f,0.0042478119575311436f,0.0036442368424301247f,0.0030740006470950866f,0.0037864842408225387f,0.0040655251888548705f,0.002665875947871091f,0.0030564753884418346f,0.003343802283983378f,0.0034876898048205453f,0.0035642776799693974f,0.00415774708618754f,0.003750651573988943f,0.0028396397869715705f,0.0028977479527586415f,0.003477365050587135f,0.0031878398202559296f,0.003060295637191777f,0.0029102101656545186f,0.004255816624720501f,0.003257720994213129f,0.003957533385125894f,0.003382830675726312f,0.003252142675521992f,0.003103370660782661f,0.0030444099574464282f,0.003680173053033638f,0.0042199075909594855f,0.003344503990056676f,0.0035689477485842513f,0.003455327620773942f,0.0031278844444842706f,0.0027363321838155476f,0.00318473405069526f,0.0031131584006083113f,0.0031838309642190517f,0.003137181370534407f,0.0030316072187140516f,0.003137999937030446f,0.003007775030222292f,0.0033300257989842983f,0.003369547450418571f,0.0024361650454989806f,0.0038291537859233534f,0.00414470953953598f,0.0028563839831714302f,0.0027694770609260925f,0.00289736638988997f,0.003485625723632823f,0.003263093584206556f,0.002854297345204435f,0.0034522185899921723f,0.0026841135115662153f,0.0024237036479083786f,0.0030149472707259356f,0.002657058421322619f,0.00301508777500165f,0.003258139245819173f,0.003259419818637678f,0.003070945969998313f,0.002718625383854409f,0.0032540621759076247f,0.0023974815278873457f,0.0032832511918241625f,0.002782603747621045f,0.0034581991259522793f,0.0025727960776207605f,0.002695674540364859f,0.00350523979440047f,0.0029611460909379455f,0.0033357875613622963f,0.0033282780562432527f,0.0030449907265706106f,0.0030226236416579172f,0.003415005067791254f,0.0035971779654974606f,0.0038183817008624263f,0.0027584495135456843f,0.003032416545083642f,0.0030088911831436843f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_2_quant");
+}
+// Reshape node_view_1 (memcpy)
+static void op_node_view_1_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_1(const int8_t* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_1_half, &p);
+}
+
+// DequantizeLinear conv1d_1_DequantizeLinear__sunk
+static void op_conv1d_1_DequantizeLinear__sunk_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.025267548859119415f; const int z=1;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_1_DequantizeLinear__sunk(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_1_DequantizeLinear__sunk_half, &p);
+}
+
+// Move transpose_1_move  [Reshape+Transpose] collapsed to one pass  out=[1, 2, 128, 48] strides=[12288, 6144, 1, 128] off=0  n=12288
+void op_transpose_1_move(const int8_t* x, int8_t* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<48;++i2)
+        y[i0*6144+i1*48+i2*1]=x[0+i0*6144+i1*1+i2*128];
+}
+
+// Move transpose_3_move  [Reshape+Transpose] collapsed to one pass  out=[1, 2, 128, 48] strides=[12288, 6144, 1, 128] off=0  n=12288
+void op_transpose_3_move(const int8_t* x, int8_t* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<48;++i2)
+        y[i0*6144+i1*48+i2*1]=x[0+i0*6144+i1*1+i2*128];
+}
+
+// DequantizeLinear conv1d_2_DequantizeLinear__sunk
+static void op_conv1d_2_DequantizeLinear__sunk_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.022556142881512642f; const int z=-12;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_2_DequantizeLinear__sunk(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_2_DequantizeLinear__sunk_half, &p);
+}
+
+// EWFused div_ew  n=12288  [DequantizeLinear+Div]  2 ops -> 1 loop, intermediates in registers
+static void op_div_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  float* out0=(float*)p->a[1];
+  const int k0=part?6144:0, k1=part?12288:6144;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.04787074029445648f*(float)((int)in0[k]-(0));
+    const float t1=t0/6.928203105926514f;
+    out0[k]=t1;
+  }
+}
+void op_div_ew(const int8_t* in0, float* out0) {
+  Ptrs p={{(void*)in0, (void*)out0}};
+  two_cores_run(op_div_ew_half, &p);
+}
+
+// MatMul node_matmul_1  batch=2 M=128 K=48 N=255
+void op_node_matmul_1(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 48, 255, 0);
+}
+
+// MatMul node_matmul  batch=2 M=128 K=48 N=128
+void op_node_matmul(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 48, 128, 1);
+}
+
+// Pad node_pad_1  pads=[0, 0, 0, 0, 0, 0, 0, 1]  mode=constant  val=0.0  in=[1, 2, 128, 255] out=[1, 2, 128, 256] (generic per-axis)
+void op_node_pad_1(const float* x, float* y) {
+  for(int r=0;r<256;++r){
+    float* yr=y+(long)r*256; const float* xr=x+(long)r*255;
+    memcpy(yr+0,xr,255*sizeof(float));
+    memset(yr+255,0,1*sizeof(float));
+  }
+}
+// Reshape node_view_3 (memcpy)
+static void op_node_view_3_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?32768:0, i1=part?65536:32768;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_3(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_3_half, &p);
+}
+
+// Pad node_pad_2  pads=[0, 0, 0, 0, 0, 127]  mode=constant  val=0.0  in=[1, 2, 32768] out=[1, 2, 32895] (generic per-axis)
+void op_node_pad_2(const float* x, float* y) {
+  for(int r=0;r<2;++r){
+    float* yr=y+(long)r*32895; const float* xr=x+(long)r*32768;
+    memcpy(yr+0,xr,32768*sizeof(float));
+    memset(yr+32768,0,127*sizeof(float));
+  }
+}
+// Move slice_2_move  [Reshape+Slice+Slice] collapsed to one pass  out=[1, 2, 128, 128] strides=[65790, 32895, 255, 1] off=127  n=32768
+void op_slice_2_move(const float* x, float* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      memcpy(y+i0*16384+i1*128, x+127+i0*32895+i1*255, (size_t)128*sizeof(float));
+}
+
+// Add node_add (elementwise, dequant if q)
+static void op_node_add_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?16384:0, i1=part?32768:16384;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_half, &p);
+}
+
+// Where node_masked_fill  cond[1, 1, 128, 128] x[1] y[1, 2, 128, 128] -> [1, 2, 128, 128]
+void op_node_masked_fill(const float* c, const float* v, float* y) {
+  static const float x[1] = {-10000.0f};
+  int n=0;
+  for(int i0=0;i0<1;++i0)
+    for(int i1=0;i1<2;++i1)
+      for(int i2=0;i2<128;++i2)
+        for(int i3=0;i3<128;++i3) {
+          y[n]=(c[i2*128+i3]!=0)?(float)x[0]:(float)v[n];
+          ++n; }
+}
+
+// Softmax node_softmax axis=3 (ad=128)
+static void op_node_softmax_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  int outer=256, ad=128, inner=1;
+  for(int o=part?outer/2:0;o<(part?outer:outer/2);++o) for(int k=0;k<inner;++k){
+    float m=-1e30f;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; float v=x[idx]; if(v>m)m=v; }
+    float s=0.f;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; float v=x[idx]; float e=expf(v-m); y[idx]=e; s+=e; }
+    float inv=1.f/s;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; y[idx]*=inv; }
+  }
+}
+void op_node_softmax(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_softmax_half, &p);
+}
+
+// Pad node_pad_3  pads=[0, 0, 0, 0, 0, 0, 0, 127]  mode=constant  val=0.0  in=[1, 2, 128, 128] out=[1, 2, 128, 255] (generic per-axis)
+void op_node_pad_3(const float* x, float* y) {
+  for(int r=0;r<256;++r){
+    float* yr=y+(long)r*255; const float* xr=x+(long)r*128;
+    memcpy(yr+0,xr,128*sizeof(float));
+    memset(yr+128,0,127*sizeof(float));
+  }
+}
+// MatMul node_matmul_2  batch=2 M=128 K=128 N=48
+void op_node_matmul_2(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 128, 48, 1);
+}
+
+// Reshape node_view_5 (memcpy)
+static void op_node_view_5_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?32640:0, i1=part?65280:32640;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_5(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_5_half, &p);
+}
+
+// Pad node_pad_4  pads=[0, 0, 128, 0, 0, 0]  mode=constant  val=0.0  in=[1, 2, 32640] out=[1, 2, 32768] (generic per-axis)
+void op_node_pad_4(const float* x, float* y) {
+  for(int r=0;r<2;++r){
+    float* yr=y+(long)r*32768; const float* xr=x+(long)r*32640;
+    memset(yr,0,128*sizeof(float));
+    memcpy(yr+128,xr,32640*sizeof(float));
+  }
+}
+// Move slice_3_move  [Reshape+Slice] collapsed to one pass  out=[1, 2, 128, 255] strides=[65536, 32768, 256, 1] off=1  n=65280
+void op_slice_3_move(const float* x, float* y) {
+  for(int i0=0;i0<256;++i0)
+    memcpy(y+i0*255, x+1+i0*256, (size_t)255*sizeof(float));
+}
+
+// MatMul node_matmul_3  batch=2 M=128 K=255 N=48
+void op_node_matmul_3(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 255, 48, 0);
+}
+
+// Add node_add_1 (elementwise, dequant if q)
+static void op_node_add_1_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_1(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_1_half, &p);
+}
+
+// Transpose node_transpose_6 perm=[0, 1, 3, 2]
+static void op_node_transpose_6_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1=part?1:0;i1<(part?2:1);++i1) for(int i2t=0;i2t<48;i2t+=16) for(int i3t=0;i3t<128;i3t+=16) for(int i2=i2t;i2<(i2t+16<48?i2t+16:48);++i2) for(int i3=i3t;i3<(i3t+16<128?i3t+16:128);++i3) y[i0*12288+i1*6144+i2*128+i3*1]=x[i0*12288+i1*6144+i2*1+i3*48];
+}
+void op_node_transpose_6(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_6_half, &p);
+}
+
+// Reshape node_view_7 (memcpy)
+static void op_node_view_7_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_7(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_7_half, &p);
+}
+
+// QuantizeLinear view_7_QuantizeLinear
+static void op_view_7_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.020465174689888954f; const int z=-1;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_view_7_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_view_7_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_3_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_3_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=-1,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0019849260935470904f,0.0011985599579577408f,0.0014657562936382022f,0.0017646907111694373f,0.002025459901929178f,0.00235470602188706f,0.0028304016004109213f,0.0018251677591768585f,0.0020886958164695207f,0.0015770583556087437f,0.0018708011839088192f,0.0013670182071099115f,0.0026476585232194194f,0.0014656288112270973f,0.00204755242782555f,0.0020210207308433603f,0.0007974237551889642f,0.0016372303735559676f,0.001659254119732421f,0.0019194818701388488f,0.0020364056345192967f,0.001132933068409622f,0.0013475189965601456f,0.0019396463245377811f,0.0011166416320298746f,0.002276090802020077f,0.001896912684788157f,0.0014784255180472121f,0.003644648235280632f,0.0014442754273905948f,0.002069173892616898f,0.0010272890981194093f,0.0021729754461538952f,0.0019065410458125787f,0.0012518813558482329f,0.002126603839079087f,0.0017445859191787135f,0.0014704355539323867f,0.0022971137232952956f,0.0031872822921622463f,0.0017529298589218643f,0.0027484871933275623f,0.001579238672730164f,0.002398579325600452f,0.0013791439117787274f,0.0016550612760156144f,0.001508621414619857f,0.0011976606231315955f,0.0011840905443444886f,0.0012024503308597423f,0.0023209502149736973f,0.0012820039940215225f,0.0016531936666905685f,0.0014670930194971789f,0.0020169305768479207f,0.0025169178728243428f,0.0012515471343952796f,0.0009043159174428629f,0.0016182876389261944f,0.0018962007347105806f,0.0018087581976269718f,0.001362641897489043f,0.002038624820180113f,0.001965543488615512f,0.0022081436366181454f,0.0014670933394028529f,0.0017356392771456712f,0.0022625092066287044f,0.0014263851824284136f,0.0007378945077173054f,0.0013084721097509965f,0.001250369081750627f,0.0012869969218291032f,0.0014188475649366808f,0.0018596104035723854f,0.0012862904101479857f,0.0016903115222852557f,0.0017075502793422544f,0.0017554959822861768f,0.0013230663665535426f,0.0020996567445791567f,0.0013489057876571093f,0.0018585503961214536f,0.0027937797585638334f,0.0019554471055899694f,0.001174072218303412f,0.0026127061091323098f,0.0018297017822950289f,0.00157188899982193f,0.0018781999623380184f,0.001448033679249218f,0.00202440021438392f,0.00187074424069884f,0.0021706097436943687f,0.0014928297508793786f,0.0009688128201738534f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_3_quant");
+}
+// EWFused add_2_ew  n=12288  [DequantizeLinear+Add]  2 ops -> 1 loop, intermediates in registers
+static void op_add_2_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  const float* in1=(const float*)p->a[1];
+  float* out0=(float*)p->a[2];
+  const int k0=part?6144:0, k1=part?12288:6144;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.014894764870405197f*(float)((int)in0[k]-(0));
+    const float t1=in1[k]+t0;
+    out0[k]=t1;
+  }
+}
+void op_add_2_ew(const int8_t* in0, const float* in1, float* out0) {
+  Ptrs p={{(void*)in0, (void*)in1, (void*)out0}};
+  two_cores_run(op_add_2_ew_half, &p);
+}
+
+// Transpose node_transpose_7 perm=[0, 2, 1]
+static void op_node_transpose_7_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<96;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<96?i2t+16:96);++i2) y[i0*12288+i1*96+i2*1]=x[i0*12288+i1*1+i2*128];
+}
+void op_node_transpose_7(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_7_half, &p);
+}
+
+// LayerNormalization node_layer_norm axis=2 x[1, 128, 96]  outer=128 inner=96 eps=1e-05
+static void op_node_layer_norm_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[96] = {0.5952866673469543f,0.7347989678382874f,0.6706965565681458f,0.6345505118370056f,0.6376559138298035f,0.4777291417121887f,0.5054174661636353f,0.6236737370491028f,0.5660450458526611f,0.5054404735565186f,0.6094166040420532f,0.6323950886726379f,0.5525227785110474f,0.5973796248435974f,0.5527639985084534f,0.5400874018669128f,0.7119454145431519f,0.6071921586990356f,0.5451989769935608f,0.5732124447822571f,0.593938946723938f,0.5694741010665894f,0.7241460084915161f,0.6154735684394836f,0.7563977241516113f,0.5606918334960938f,0.6288731098175049f,0.757718563079834f,0.4705793559551239f,0.6956323385238647f,0.5169430375099182f,0.7190408706665039f,0.4944472312927246f,0.5911319255828857f,0.6825082302093506f,0.5467271208763123f,0.5037878751754761f,0.6087958216667175f,0.5434048771858215f,0.5213903784751892f,0.6549099087715149f,0.518923282623291f,0.6188445687294006f,0.5007635951042175f,0.6036697030067444f,0.577692985534668f,0.6511136889457703f,0.7435095310211182f,0.6850425601005554f,0.6886808276176453f,0.5882281064987183f,0.6286579370498657f,0.5878815054893494f,0.6375934481620789f,0.5995962619781494f,0.5382938385009766f,0.6650454998016357f,0.7500338554382324f,0.667559027671814f,0.531445324420929f,0.6490973830223083f,0.6930605173110962f,0.5630418062210083f,0.5839846134185791f,0.5212312936782837f,0.6981353163719177f,0.532457709312439f,0.498261421918869f,0.6416903734207153f,0.7276135683059692f,0.6352144479751587f,0.7093481421470642f,0.6196115016937256f,0.6095191240310669f,0.6352027058601379f,0.6448835730552673f,0.7141984701156616f,0.6070630550384521f,0.6352097988128662f,0.6224545836448669f,0.6287333965301514f,0.6561848521232605f,0.5004279613494873f,0.5221659541130066f,0.482197105884552f,0.6491269469261169f,0.4545971155166626f,0.6509203910827637f,0.6503155827522278f,0.5658981204032898f,0.6419098377227783f,0.5090256929397583f,0.6438274383544922f,0.49664169549942017f,0.605169415473938f,0.7250931262969971f};
+  static const float bi[96] = {-0.026845330372452736f,-0.06594415754079819f,0.025006622076034546f,0.09037400037050247f,0.005006453022360802f,-0.08699449896812439f,-0.19901105761528015f,-0.050385911017656326f,-0.11968054622411728f,0.033016085624694824f,0.01367353554815054f,0.06485655158758163f,-0.16591541469097137f,-0.07800757139921188f,-0.11738582700490952f,-0.08846166729927063f,-0.009931256994605064f,-0.03791957348585129f,0.6791173219680786f,-0.08010087162256241f,0.04416177049279213f,0.06714630872011185f,-0.036370497196912766f,0.059172410517930984f,-0.070998914539814f,0.03789087012410164f,-0.0147973308339715f,0.07692024856805801f,0.033479396253824234f,-0.045826710760593414f,-0.14582104980945587f,0.039671339094638824f,0.06864054501056671f,-0.020163897424936295f,0.03820689022541046f,0.029516156762838364f,-0.033487942069768906f,-0.09515687078237534f,-0.032476697117090225f,-0.014607838355004787f,-0.017534732818603516f,-0.0811578556895256f,-0.002025650581344962f,-0.029032452031970024f,0.05285658687353134f,0.04818785563111305f,0.0005114825326018035f,0.0153812812641263f,0.007010788656771183f,0.06270629912614822f,0.07958925515413284f,0.03319308161735535f,-0.16427451372146606f,-0.021893177181482315f,-0.05090842396020889f,-0.022177942097187042f,-0.0656847432255745f,0.054810840636491776f,-0.098420150578022f,0.037743594497442245f,-0.06406163424253464f,-0.09432943910360336f,0.0190857145935297f,-0.0008303074282594025f,-0.12755170464515686f,-0.09248817712068558f,0.05203273519873619f,0.04135166108608246f,-0.06468840688467026f,-0.007139499299228191f,-0.0726902112364769f,0.1446424126625061f,0.11794492602348328f,-0.060060370713472366f,-0.09682035446166992f,-0.056832365691661835f,0.07262811064720154f,0.07364661246538162f,0.0067191896960139275f,0.028422927483916283f,-0.002360045211389661f,-0.04092314466834068f,0.0850006565451622f,0.03989437595009804f,0.10570114105939865f,0.010180694051086903f,-0.04626329615712166f,-0.0235883928835392f,-0.0396696999669075f,-0.122666135430336f,0.004898250102996826f,0.06204774230718613f,-0.18555119633674622f,0.01344077568501234f,-0.024725845083594322f,-0.019175736233592033f};
+  const int OUTER=128, INNER=96;
+  const float EPS=9.999999747378752e-06f, INV_N=0.010416666666666666f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_half, &p);
+}
+
+// Transpose node_transpose_8 perm=[0, 2, 1]
+static void op_node_transpose_8_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_node_transpose_8(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_8_half, &p);
+}
+
+// Mul node_mul_4 (elementwise)
+void op_node_mul_4(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// QuantizeLinear mul_4_QuantizeLinear
+static void op_mul_4_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.03031803108751774f; const int z=15;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_4_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_4_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_4_quant  K=384 Cin=96 Kw=3 s1 pad=1,1 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_4_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=384,Kw_=3,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=1,PR=1,X_ZP=15,W_ZP=0,Y_ZP=37;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[384]={0.0027675805016355325f,0.0025984183549296975f,0.0022955819450079223f,0.0027613464663770837f,0.0025737144882207155f,0.0026243489934078264f,0.002202143823434684f,0.003268929968614678f,0.0026376830967983524f,0.0027597322247007363f,0.002500393399371287f,0.0024666653507378735f,0.0024758288972571924f,0.002140521834348612f,0.002250232134877961f,0.002147258698103511f,0.00262205998832979f,0.0023785627910012964f,0.0020464973174268678f,0.0029854686111992403f,0.002682295338625391f,0.0027633154778880886f,0.002439215716032789f,0.0023494965789003963f,0.0023758935826988467f,0.002138036758597508f,0.0022035522622735164f,0.0026062775318886748f,0.0023669981248695066f,0.002320814722414074f,0.0031130318537153476f,0.002178340246818186f,0.002252788709597205f,0.0038151005945510005f,0.002544859269445036f,0.0023671335965986147f,0.002139005563127702f,0.002336528145368709f,0.0024765983870595025f,0.0024687436220150747f,0.0020651018420333534f,0.002269445503692278f,0.0021518805678806944f,0.0022491540705815703f,0.002306629379039879f,0.0023304485271194927f,0.002214731534693188f,0.002078886220232314f,0.0017116925639659678f,0.002418875751862036f,0.0027447153651961524f,0.002255442086912154f,0.0022273906151576398f,0.002317635808218964f,0.002601943734179136f,0.0022942736825818017f,0.002131883305660684f,0.0020621369056938945f,0.002542700026559632f,0.002125800573118845f,0.0025891912249359885f,0.0023668097101658043f,0.0024976735838137107f,0.0028233325681756823f,0.0023037460631195857f,0.002798559927504605f,0.0032409223564812736f,0.002448609720206223f,0.0030514096051048904f,0.0027729638159590827f,0.0033123022029289207f,0.0029640985947433714f,0.0027177562315792185f,0.002112962291066368f,0.0022766436720419855f,0.002289591084098467f,0.002603102510559344f,0.0021328140898684367f,0.0022778405985068276f,0.0021165642300094594f,0.002940963812467701f,0.002508891006318016f,0.0022436781060524804f,0.0021876662556026805f,0.0024588604143754166f,0.0020179823351202703f,0.002186050197255636f,0.002675311018369142f,0.0026898402315538128f,0.0031941474979518226f,0.0026314259638696154f,0.0024625757654748687f,0.0021134473421424277f,0.0021061506842885123f,0.003462622619740138f,0.0029785507291856185f,0.00263238049455862f,0.0027191934776248155f,0.002593490505902287f,0.00224155156323962f,0.002221752707412145f,0.0022682241819352213f,0.0029271225984283675f,0.0026169564412935552f,0.0022476895744755203f,0.002800268376532804f,0.0025849051797133386f,0.002560098800872177f,0.0021727525570412395f,0.0022886588725065955f,0.002283473056240232f,0.0022793741280993578f,0.002149189689292075f,0.002363356478695469f,0.0028995582539449957f,0.0022035662765903206f,0.003481609683290504f,0.003438989291120374f,0.0021457289316145676f,0.002976851363510904f,0.0021438872168145348f,0.0023388957863354804f,0.00041260228111011856f,0.0027250774144875417f,0.00259810251375283f,0.0023068341437798533f,0.0025320810672877477f,0.003011153220560138f,0.0021307324447742268f,0.001920676132346851f,0.002916713334859777f,0.0022098306762018453f,0.0024709220697049883f,0.0022086197354201993f,0.0023548622455657484f,0.0023524707283555323f,0.0024837900672995787f,0.00234105035778195f,0.002702611686077084f,0.0025465145159742557f,0.002018549525664267f,0.0021513511381347538f,0.0018942934023895904f,0.0026980357521160935f,0.002385825580922935f,0.0023675838714070493f,0.0027148801823417127f,0.0020787490615947015f,0.002420350628943497f,0.002228660467974741f,0.002559691607111696f,0.00244582995451565f,0.002148783663391328f,0.003094891877758486f,0.0017983604729008005f,0.002633121177154166f,0.00202336019943173f,0.001958144965469473f,0.0027016755816194338f,0.0038978112756593137f,0.0031146834669031733f,0.002852144705903408f,0.0024548767150616f,0.0024412387086159286f,0.002473395077572178f,0.0023216439028249953f,0.0028322430784193677f,0.0026300777346881642f,0.0025351611026920716f,0.0024892925033159654f,0.002543554121311539f,0.0019939916414219968f,0.0021637360310861734f,0.0029871853650077673f,0.002548298746122952f,0.0029170958738036577f,0.002249562561963977f,0.0026892319063947516f,0.0030622966530667534f,0.0023511736254779782f,0.0024961299327701547f,0.00241389781462827f,0.0020676485548259582f,0.0028141583811565674f,0.0024869500362145643f,0.0024909612451132187f,0.0035159753833385135f,0.0025382099951701638f,0.0017802888816194561f,0.002143719434299461f,0.0027011061851181625f,0.0028896997011219373f,0.002724777923346946f,0.002318767075014334f,0.0024961795019277405f,0.002572391432904635f,0.002569841346295022f,0.003166458322239138f,0.0021744042999912584f,0.002939790243197533f,0.0026974803699316265f,0.002613714203148441f,0.0024405644642630105f,0.0024960209325283434f,0.002483197573128019f,0.002210921976241884f,0.0024466949492917382f,0.0020023953005412595f,0.002177074546391249f,0.0021644505017188076f,0.0021845657177719208f,0.0021866208913788334f,0.0026657205542360623f,0.002105805776380495f,0.002360010690320634f,0.002825506344426661f,0.0024164806013104263f,0.0028016822653837274f,0.002214655494048305f,0.002732980451067629f,0.0030855798832907953f,0.0026231863241618397f,0.002670252369051558f,0.0021768978102848836f,0.002056975744244131f,0.002310866114629329f,0.002856426858260279f,0.002324472718624383f,0.0027454225691459994f,0.0025108478201829134f,0.00216654706946517f,0.0025316557068202983f,0.0021771448774996556f,0.003102230708325007f,0.0030757786853568806f,0.0025935808203883595f,0.002591831885556059f,0.003018315315020294f,0.0034223379470373918f,0.002568241637984249f,0.0033015776172322336f,0.0022191395563769126f,0.00200248107335059f,0.002519899252167798f,0.0028762654213186994f,0.0022901576258315005f,0.0030958811847151156f,0.0021157344007875748f,0.002854586051795595f,0.0026028084694308387f,0.0024564094660809747f,0.002856841578227932f,0.002235285087433013f,0.002572564016620836f,0.002094821277011965f,0.00256392263316467f,0.002002289933640842f,0.0023469874971436553f,0.0023493278880499743f,0.002380990122576679f,0.0022283952340530003f,0.0022998583878283173f,0.0026212640270401825f,0.0022372047893108177f,0.0026991299069243704f,0.0027245552514243887f,0.002166999031182109f,0.0027698388828361078f,0.0028808288981091975f,0.0022516006069614627f,0.0022132792362332455f,0.0020639286620497636f,0.0019270006118535645f,0.0029990710628041302f,0.003010074377690592f,0.0025199200141186187f,0.0022705962348165427f,0.0030179236927229294f,0.001881418786923176f,0.0022709465927366504f,0.0021601455112160335f,0.0025654276150748217f,0.0022388278548162647f,0.00251739873471577f,0.002346320000424754f,0.0023948027889336334f,0.0025093137715416123f,0.0023699548861908296f,0.002462315202992063f,0.002920317609522336f,0.002712570415312855f,0.0023037603369607754f,0.002332366931375371f,0.002362447105249501f,0.0023371834444415028f,0.002255063959882823f,0.002749509559165151f,0.0022848570997868497f,0.002584750503179721f,0.002926084500887308f,0.0027198332052344935f,0.002297796985636158f,0.0027393849938471965f,0.0026267591963737816f,0.002445960754805824f,0.0026995025839416107f,0.0025808493326204187f,0.00207097890149987f,0.003302546162238042f,0.0025898397763747657f,0.002251469028098133f,0.0021251533193019944f,0.002546261220174237f,0.0026200699553435786f,0.00301755205380323f,0.0023365045286496498f,0.002436228071309619f,0.0030630547237961124f,0.0026836370796972106f,0.002039740729818688f,0.0025106780912349503f,0.0023735534513169127f,0.002564583382249555f,0.0029988169884309556f,0.002491500536785799f,0.0024513126666787567f,0.0028211050703769534f,0.002714398505082661f,0.0024762550362977974f,0.0024439598217954315f,0.002197019254923243f,0.003354136495736084f,0.0022617477509009353f,0.0029265905734385746f,0.002529476740081614f,0.0022604841266690807f,0.0022061355680044435f,0.00246990473411475f,0.0021895130311282256f,0.002511978308405127f,0.00259182747364151f,0.0035521536016932128f,0.0025555283169232767f,0.0022622034757214604f,0.002163216852553451f,0.003656376259096135f,0.0027916511288444677f,0.002506819223150446f,0.0027556898728758497f,0.002149254700150584f,0.002746073715828629f,0.002268968757396546f,0.002399043417388862f,0.002217389583447071f,0.002748948207919823f,0.0024977805078604397f,0.0023983110395736445f,0.0021347990621291353f,0.002348842836973914f,0.0023589718142064185f,0.002182200412524616f,0.0024918869685954586f,0.002829678717968565f,0.0024269705769628344f,0.002614401942769393f,0.0023281958554553935f,0.00196972676021069f,0.0024062138166293465f,0.002107681229350612f,0.0024855016306204007f,0.0025557400888216526f,0.0025810460521044493f,0.0019958148002284827f,0.00227265607986239f,0.0024143701490094522f,0.0021735212682703945f,0.002573836205157405f,0.002482868496207503f,0.0031916659257799195f,0.002075617640362095f,0.002843257812378781f,0.002398855262209545f,0.0025813330860745523f,0.0030718354718471657f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_4_quant");
+}
+// EWFused relu_ew  n=49152  [DequantizeLinear+Relu]  2 ops -> 1 loop, intermediates in registers
+static void op_relu_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  float* out0=(float*)p->a[1];
+  const int k0=part?24576:0, k1=part?49152:24576;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.027199627831578255f*(float)((int)in0[k]-(37));
+    const float t1=(t0>0?t0:0.0f);
+    out0[k]=t1;
+  }
+}
+void op_relu_ew(const int8_t* in0, float* out0) {
+  Ptrs p={{(void*)in0, (void*)out0}};
+  two_cores_run(op_relu_ew_half, &p);
+}
+
+// Mul node_mul_5 (elementwise)
+void op_node_mul_5(const float* a, const float* b, float* y) {
+  for(int i=0;i<49152;++i) y[i]=a[i]*b[i%128];
+}
+
+// QuantizeLinear mul_5_QuantizeLinear
+static void op_mul_5_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?24576:0, i1=part?49152:24576;
+  const float s=0.007284084334969521f; const int z=-128;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_5_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_5_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_5_quant  K=96 Cin=384 Kw=3 s1 pad=1,1 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_5_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=384,L=128,K_out=96,Kw_=3,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=1,PR=1,X_ZP=-128,W_ZP=0,Y_ZP=-5;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0007960520557249971f,0.0007566062362557516f,0.0007547362540815447f,0.0010315854825997915f,0.0008841920031209232f,0.0007452634394263374f,0.0012103336279565885f,0.0008489842047883675f,0.000886888566314121f,0.0007494393132653718f,0.0006046400625602409f,0.0009198767764729392f,0.000918673066034019f,0.0009471275246880352f,0.0008208918694341165f,0.0009982322211177614f,0.0010320827341816197f,0.000858850326193047f,0.0012840460326214622f,0.0008537237231408834f,0.0008537610554398282f,0.0008420846835392536f,0.0005972109716705061f,0.0007708854745992309f,0.0005624916408494388f,0.0009758711256574085f,0.0008540805027978584f,0.0007634713532293672f,0.0009054045081837391f,0.00077600739281388f,0.0019223162012806144f,0.0006429787231637195f,0.0007727103652123592f,0.0007777513967792943f,0.0007459371044208267f,0.0011380595416092983f,0.0008646137743448584f,0.0009499653650125341f,0.0008707274141008898f,0.0008684119331592743f,0.0009134932461557123f,0.0009938691001793133f,0.0008107907009472568f,0.0008974683934339229f,0.0012378365521910277f,0.0008787472703212804f,0.000654088888530297f,0.000737577158277107f,0.0008561296800070004f,0.0007731929034763681f,0.0007693599743835231f,0.0008700680232207029f,0.0009003003777115285f,0.0007597491034228059f,0.0006789475879906473f,0.0009853500159612678f,0.0012154094298019527f,0.0011430450139313332f,0.0010521594589494778f,0.001079167547221432f,0.0011034648713864723f,0.0006341594433418058f,0.0008926213434203287f,0.0008221579467724506f,0.0011777197655954252f,0.0007025604134744456f,0.0010022138938016966f,0.0010346119608348411f,0.0007108755608594314f,0.0019278697833518866f,0.0008391601005201476f,0.0007396037897057099f,0.000715954583530587f,0.0008573495677754636f,0.0009204374197623877f,0.0007189088127870905f,0.0006644226152794074f,0.0007609579379027578f,0.0007627681883986528f,0.0007823715981763589f,0.0008659064234959708f,0.0008519557093832063f,0.0016202468088075278f,0.001052899077672103f,0.0016051445030731933f,0.0006492891260953663f,0.0007694970790814128f,0.0008591462761629177f,0.000816652677088048f,0.0008057291000156088f,0.0007923888787914721f,0.0021649913701441473f,0.0007477425236780348f,0.0010430460591723473f,0.0007773472563430697f,0.0006877288767083409f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_5_quant");
+}
+// DequantizeLinear conv1d_5_DequantizeLinear
+static void op_conv1d_5_DequantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.023168640211224556f; const int z=-5;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_5_DequantizeLinear(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_5_DequantizeLinear_half, &p);
+}
+
+// Mul node_mul_6 (elementwise)
+void op_node_mul_6(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// Add node_add_3 (elementwise, dequant if q)
+static void op_node_add_3_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_3(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_3_half, &p);
+}
+
+// Transpose node_transpose_9 perm=[0, 2, 1]
+static void op_node_transpose_9_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<96;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<96?i2t+16:96);++i2) y[i0*12288+i1*96+i2*1]=x[i0*12288+i1*1+i2*128];
+}
+void op_node_transpose_9(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_9_half, &p);
+}
+
+// LayerNormalization node_layer_norm_1 axis=2 x[1, 128, 96]  outer=128 inner=96 eps=1e-05
+static void op_node_layer_norm_1_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[96] = {0.7122010588645935f,0.6855676770210266f,0.698577344417572f,0.6866351962089539f,0.755552351474762f,0.7195213437080383f,1.2830779552459717f,0.6999652981758118f,0.6481070518493652f,0.6594951152801514f,0.7599587440490723f,0.7208189964294434f,0.6957990527153015f,0.6254203915596008f,0.6525660753250122f,0.6159296631813049f,0.7174405455589294f,0.7578442096710205f,0.6232088208198547f,0.6254433393478394f,0.6651679277420044f,0.7832964658737183f,0.7805023193359375f,0.694084107875824f,0.6707803606987f,0.6804872155189514f,0.7123454213142395f,0.6753937005996704f,0.695709764957428f,0.7656603455543518f,0.5432525277137756f,0.7344521284103394f,0.6735550165176392f,0.673359751701355f,0.6938005685806274f,0.6901043057441711f,0.6397640705108643f,0.6468308568000793f,0.6446394324302673f,0.690966010093689f,0.6913132071495056f,0.6222913265228271f,0.6915290355682373f,0.7132092118263245f,0.7765847444534302f,0.7329207062721252f,0.7665644884109497f,0.7155576944351196f,0.7046578526496887f,0.7288493514060974f,0.8083822727203369f,0.7811471819877625f,0.6368808746337891f,0.7158920168876648f,0.685840368270874f,0.7488231658935547f,0.8027316331863403f,0.777468740940094f,0.7034409642219543f,0.6560032367706299f,0.7838959693908691f,0.7063106894493103f,0.6864742040634155f,0.7155160903930664f,0.6862102746963501f,0.6993341445922852f,0.6593732237815857f,0.6403905153274536f,0.7243221402168274f,0.758418083190918f,0.7133241891860962f,0.6710458993911743f,0.7028168439865112f,0.650448739528656f,0.646827757358551f,0.6882804036140442f,0.6729526519775391f,0.6562724709510803f,0.708916425704956f,0.711968719959259f,0.6808230876922607f,0.6833010911941528f,0.6305305361747742f,0.5987562537193298f,0.7399575114250183f,0.7129665613174438f,0.7321536540985107f,0.6674473881721497f,0.6572643518447876f,0.6426253914833069f,0.7085654735565186f,0.7652427554130554f,0.688811182975769f,0.6721885800361633f,0.6857094168663025f,0.7406520247459412f};
+  static const float bi[96] = {8.612776582594961e-05f,0.10540426522493362f,0.007284625433385372f,-0.09931468963623047f,0.029208345338702202f,-0.08792522549629211f,-0.5117434859275818f,0.028169501572847366f,-0.010372008197009563f,-0.14356623589992523f,0.00929375272244215f,-0.061041273176670074f,0.03413226082921028f,0.05794404074549675f,0.052102748304605484f,0.04901933670043945f,0.10102295875549316f,-0.018042799085378647f,0.8648377060890198f,0.020830295979976654f,0.0013541106600314379f,0.10504070669412613f,-0.0021386542357504368f,0.10713588446378708f,-0.15883898735046387f,-0.09774433821439743f,0.011504744179546833f,-0.012460561469197273f,-0.05172131583094597f,0.13486331701278687f,0.16057656705379486f,-0.035757776349782944f,0.05159495398402214f,0.017934735864400864f,0.003932387102395296f,0.0071422383189201355f,0.061097972095012665f,0.12967295944690704f,-0.06341894716024399f,-0.009656134992837906f,0.03039524331688881f,0.08605477958917618f,-0.030796479433774948f,0.08527815341949463f,-0.05962635204195976f,0.029566096141934395f,-0.04499892145395279f,0.029894180595874786f,0.039031755179166794f,-0.011791943572461605f,0.09445923566818237f,0.01521300245076418f,0.017175018787384033f,-0.045056965202093124f,0.07393047213554382f,0.04823163524270058f,-0.013641564175486565f,-0.1664266586303711f,0.056793224066495895f,0.013134624809026718f,-0.04273742809891701f,-0.05159797891974449f,0.03843160346150398f,0.02239036001265049f,-0.016847703605890274f,0.012695856392383575f,-0.0910383015871048f,-0.034474123269319534f,-0.07419171184301376f,0.032807447016239166f,-0.03783271461725235f,-0.052456434816122055f,-0.021493878215551376f,0.06641697883605957f,-0.045419011265039444f,-0.0465804785490036f,0.029352881014347076f,-0.11873787641525269f,-0.05971324443817139f,-0.018403232097625732f,-0.010910004377365112f,0.04551128298044205f,-0.008150062523782253f,-0.010288317687809467f,-0.015207854099571705f,0.005191604141145945f,0.021077534183859825f,-0.004281407687813044f,0.08905306458473206f,0.023547710850834846f,-0.031440071761608124f,0.061490654945373535f,0.06376875936985016f,0.0342189259827137f,0.015253000892698765f,-0.003246054518967867f};
+  const int OUTER=128, INNER=96;
+  const float EPS=9.999999747378752e-06f, INV_N=0.010416666666666666f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_1(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_1_half, &p);
+}
+
+// Transpose node_transpose_10 perm=[0, 2, 1]
+static void op_node_transpose_10_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_node_transpose_10(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_10_half, &p);
+}
+
+// QuantizeLinear transpose_10_QuantizeLinear
+static void op_transpose_10_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.05764563009142876f; const int z=44;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_transpose_10_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_transpose_10_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_6_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_6_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=44,W_ZP=0,Y_ZP=-4;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0032506623732677094f,0.003880662324168509f,0.0036948334126602946f,0.0024092084576298758f,0.0032552008307977776f,0.0031035879839339357f,0.003618670743810194f,0.003660642524370564f,0.004536635880941278f,0.002933230781564837f,0.002684834992187561f,0.00462838858779731f,0.004711315024190527f,0.003848415609931661f,0.004329016554753441f,0.00339561719327793f,0.0031404081228600758f,0.003864422456475549f,0.0036203930862049568f,0.004544030176299531f,0.004999248600108872f,0.00512066576642734f,0.0030461780627073056f,0.003527022378957288f,0.002820625059633673f,0.0036769526061192466f,0.003029453410318857f,0.003655870206479602f,0.002425649456422695f,0.00314086381487909f,0.004247695810311814f,0.0035177988815656824f,0.0041127108267396875f,0.003702521432156033f,0.003928023802783108f,0.0033569600196747705f,0.0028542349336057294f,0.004056204456907419f,0.003970589185838473f,0.002375165830095257f,0.003642411486762723f,0.002750848233269791f,0.003954781512233528f,0.0037218764541299865f,0.0031571059204702403f,0.0031997071098966512f,0.0029495408633135197f,0.004443701004366184f,0.0045422275493071885f,0.0042703178839064325f,0.004799313097357667f,0.004979221089728713f,0.004306278949664745f,0.004178934989726359f,0.0037477949517590184f,0.004617568070309603f,0.003754821952076777f,0.003833409383616142f,0.0033806361433170525f,0.003677061703656027f,0.0037668405843081535f,0.003577235779078239f,0.005207452017724395f,0.0032971242168097804f,0.004430397259098988f,0.0036102811432317744f,0.004266150358001417f,0.0037779472730269546f,0.003830703484966712f,0.003553957162102021f,0.0042879623124511225f,0.005068383988903941f,0.004618165029651883f,0.0038092389642110625f,0.004150738871214079f,0.0038900435933825355f,0.003247778841449419f,0.0046529749765285245f,0.004717194542211174f,0.003970106079566628f,0.003642543802493229f,0.004333246182333239f,0.0027368202482007365f,0.003808442272455291f,0.004712138011250035f,0.004604199146257612f,0.004247967714941944f,0.004020371510820505f,0.004192852758309537f,0.004371511444015809f,0.0038038573785377726f,0.004123029215820931f,0.0036463499078404986f,0.003786900544212073f,0.0035868693713132296f,0.00402218029203287f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_6_quant");
+}
+// Conv1D node_conv1d_7_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_7_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=44,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.004586246596663507f,0.004119519441637441f,0.0034201312553622243f,0.00557972855751092f,0.005832848047387546f,0.005082746633836609f,0.005487713231593231f,0.00523920321557044f,0.006848986869140487f,0.006371814742247208f,0.0046639905424246154f,0.005231165217604679f,0.004893258699328513f,0.006252827704354483f,0.004781332773841272f,0.005762607762859565f,0.006344289024702754f,0.0051060378147284235f,0.004359779609931609f,0.004779261809234882f,0.0042517587680808745f,0.004624393076303932f,0.004079898618773077f,0.0038854959336735596f,0.00533618492277611f,0.0045497268937321f,0.005406005195685264f,0.004931761266868216f,0.0039721146224986174f,0.005439939266114432f,0.004101642517837878f,0.006165562812287581f,0.005197982660647638f,0.005556000974302959f,0.003960385029728944f,0.004429889998183329f,0.005130858657447634f,0.005283971946695604f,0.006897447195069563f,0.005000750941190676f,0.004462443152363281f,0.00546846071852108f,0.004128401970282618f,0.0036622902859409215f,0.005592543214443181f,0.004931348631063183f,0.005435074507149836f,0.004432271976271367f,0.002205921715333251f,0.004660688226682055f,0.0029461999790965556f,0.0024797451145297193f,0.0038945386813850403f,0.003531430236676972f,0.003273697380155897f,0.0039019694040150926f,0.003406660151002294f,0.004150498269339801f,0.0047554231790525765f,0.003332879475853179f,0.00285139208812296f,0.0048138256922085725f,0.004900257936851614f,0.004208229173673107f,0.0024289872226038027f,0.005504479275881926f,0.003622240846341637f,0.00468016652160979f,0.004599078873595388f,0.0038401273030264807f,0.0031618474665274783f,0.002112845091764087f,0.0037359136103957643f,0.0025743901229486974f,0.005498613045311075f,0.0031030995194254616f,0.0033567408481280153f,0.0034926998384445206f,0.002427927154254627f,0.004261326837641463f,0.0049115052333526445f,0.003596666031545704f,0.004504727463542155f,0.0035039168121555084f,0.0044641887616278676f,0.004413494793421499f,0.0036822500576024326f,0.004078905342515481f,0.004429205276802783f,0.002827137543996158f,0.003896209303209388f,0.002847234792631441f,0.0048367361991551285f,0.005004701099244812f,0.0035264847535280753f,0.002570937627441942f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_7_quant");
+}
+// Conv1D node_conv1d_8_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_8_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=44,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.005825507602226996f,0.006146121937020475f,0.0047623329737487416f,0.006598269023230595f,0.004170626238636261f,0.005836982124145525f,0.005052649290277537f,0.007482798069821122f,0.0077104566735453585f,0.006763067038933536f,0.004968810087881283f,0.006645208139837581f,0.006655512444895424f,0.004587470215067691f,0.005572600284125436f,0.006391782815773038f,0.006198113806707069f,0.005044091844311571f,0.004939317299224917f,0.005563848115578953f,0.005201521444685128f,0.0052860953250300925f,0.005141243674531322f,0.004689361548998394f,0.005635926199537207f,0.006159240782952251f,0.005106118668497773f,0.005786605730682471f,0.00587114480554203f,0.0078996574108362f,0.005248508222857716f,0.006673656450368828f,0.004765071318830299f,0.0049274915868230094f,0.006255767995812279f,0.005661734310184484f,0.008824629804342937f,0.005816425565476483f,0.006494072688189789f,0.007370649151709383f,0.005309438203909224f,0.006153587870421583f,0.006625456183650995f,0.005832878839622765f,0.007685236806957741f,0.006442701045981876f,0.006235102944368908f,0.005651729144163376f,0.00554459848720877f,0.0049419540499166395f,0.004828230105199535f,0.006186909576035569f,0.004342156136917464f,0.0056556731387168895f,0.006771585916658917f,0.006883240659590474f,0.005666871725255621f,0.005446689716072166f,0.007519945870326343f,0.005717511511581208f,0.005144836165038525f,0.005014768693201194f,0.00468797058383387f,0.005335118380880412f,0.006230131090525649f,0.005124548016238923f,0.006431330626956634f,0.0052438969663857835f,0.005530097455874555f,0.005691675807395952f,0.004972201898112269f,0.004758739856115675f,0.005952079788065916f,0.005110378734486327f,0.006455119392324484f,0.007450871719252701f,0.0058734049671529155f,0.0056094113180421325f,0.004991432712706557f,0.004720587713540577f,0.006594809169843454f,0.005777072163310472f,0.005153487366321036f,0.005723944568685666f,0.004778611593342129f,0.004967179247074094f,0.00606836648262289f,0.005082429616142169f,0.004736245478529421f,0.005237759912688745f,0.005624691239698412f,0.005917029096447155f,0.004578008140044093f,0.006024937389472098f,0.005638121140058323f,0.005466979119123494f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_8_quant");
+}
+// Reshape node_view_9 (memcpy)
+static void op_node_view_9_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_9(const int8_t* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_9_half, &p);
+}
+
+// DequantizeLinear conv1d_7_DequantizeLinear__sunk
+static void op_conv1d_7_DequantizeLinear__sunk_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.032754357904195786f; const int z=0;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_7_DequantizeLinear__sunk(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_7_DequantizeLinear__sunk_half, &p);
+}
+
+// Move transpose_11_move  [Reshape+Transpose] collapsed to one pass  out=[1, 2, 128, 48] strides=[12288, 6144, 1, 128] off=0  n=12288
+void op_transpose_11_move(const int8_t* x, int8_t* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<48;++i2)
+        y[i0*6144+i1*48+i2*1]=x[0+i0*6144+i1*1+i2*128];
+}
+
+// Move transpose_13_move  [Reshape+Transpose] collapsed to one pass  out=[1, 2, 128, 48] strides=[12288, 6144, 1, 128] off=0  n=12288
+void op_transpose_13_move(const int8_t* x, int8_t* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<48;++i2)
+        y[i0*6144+i1*48+i2*1]=x[0+i0*6144+i1*1+i2*128];
+}
+
+// DequantizeLinear conv1d_8_DequantizeLinear__sunk
+static void op_conv1d_8_DequantizeLinear__sunk_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.021401874721050262f; const int z=0;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_8_DequantizeLinear__sunk(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_8_DequantizeLinear__sunk_half, &p);
+}
+
+// EWFused div_2_ew  n=12288  [DequantizeLinear+Div]  2 ops -> 1 loop, intermediates in registers
+static void op_div_2_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  float* out0=(float*)p->a[1];
+  const int k0=part?6144:0, k1=part?12288:6144;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.047979552298784256f*(float)((int)in0[k]-(-4));
+    const float t1=t0/6.928203105926514f;
+    out0[k]=t1;
+  }
+}
+void op_div_2_ew(const int8_t* in0, float* out0) {
+  Ptrs p={{(void*)in0, (void*)out0}};
+  two_cores_run(op_div_2_ew_half, &p);
+}
+
+// MatMul node_matmul_5  batch=2 M=128 K=48 N=255
+void op_node_matmul_5(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 48, 255, 0);
+}
+
+// MatMul node_matmul_4  batch=2 M=128 K=48 N=128
+void op_node_matmul_4(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 48, 128, 1);
+}
+
+// Pad node_pad_9  pads=[0, 0, 0, 0, 0, 0, 0, 1]  mode=constant  val=0.0  in=[1, 2, 128, 255] out=[1, 2, 128, 256] (generic per-axis)
+void op_node_pad_9(const float* x, float* y) {
+  for(int r=0;r<256;++r){
+    float* yr=y+(long)r*256; const float* xr=x+(long)r*255;
+    memcpy(yr+0,xr,255*sizeof(float));
+    memset(yr+255,0,1*sizeof(float));
+  }
+}
+// Reshape node_view_11 (memcpy)
+static void op_node_view_11_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?32768:0, i1=part?65536:32768;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_11(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_11_half, &p);
+}
+
+// Pad node_pad_10  pads=[0, 0, 0, 0, 0, 127]  mode=constant  val=0.0  in=[1, 2, 32768] out=[1, 2, 32895] (generic per-axis)
+void op_node_pad_10(const float* x, float* y) {
+  for(int r=0;r<2;++r){
+    float* yr=y+(long)r*32895; const float* xr=x+(long)r*32768;
+    memcpy(yr+0,xr,32768*sizeof(float));
+    memset(yr+32768,0,127*sizeof(float));
+  }
+}
+// Move slice_5_move  [Reshape+Slice+Slice] collapsed to one pass  out=[1, 2, 128, 128] strides=[65790, 32895, 255, 1] off=127  n=32768
+void op_slice_5_move(const float* x, float* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      memcpy(y+i0*16384+i1*128, x+127+i0*32895+i1*255, (size_t)128*sizeof(float));
+}
+
+// Add node_add_4 (elementwise, dequant if q)
+static void op_node_add_4_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?16384:0, i1=part?32768:16384;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_4(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_4_half, &p);
+}
+
+// Where node_masked_fill_1  cond[1, 1, 128, 128] x[1] y[1, 2, 128, 128] -> [1, 2, 128, 128]
+void op_node_masked_fill_1(const float* c, const float* v, float* y) {
+  static const float x[1] = {-10000.0f};
+  int n=0;
+  for(int i0=0;i0<1;++i0)
+    for(int i1=0;i1<2;++i1)
+      for(int i2=0;i2<128;++i2)
+        for(int i3=0;i3<128;++i3) {
+          y[n]=(c[i2*128+i3]!=0)?(float)x[0]:(float)v[n];
+          ++n; }
+}
+
+// Softmax node_softmax_1 axis=3 (ad=128)
+static void op_node_softmax_1_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  int outer=256, ad=128, inner=1;
+  for(int o=part?outer/2:0;o<(part?outer:outer/2);++o) for(int k=0;k<inner;++k){
+    float m=-1e30f;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; float v=x[idx]; if(v>m)m=v; }
+    float s=0.f;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; float v=x[idx]; float e=expf(v-m); y[idx]=e; s+=e; }
+    float inv=1.f/s;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; y[idx]*=inv; }
+  }
+}
+void op_node_softmax_1(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_softmax_1_half, &p);
+}
+
+// Pad node_pad_11  pads=[0, 0, 0, 0, 0, 0, 0, 127]  mode=constant  val=0.0  in=[1, 2, 128, 128] out=[1, 2, 128, 255] (generic per-axis)
+void op_node_pad_11(const float* x, float* y) {
+  for(int r=0;r<256;++r){
+    float* yr=y+(long)r*255; const float* xr=x+(long)r*128;
+    memcpy(yr+0,xr,128*sizeof(float));
+    memset(yr+128,0,127*sizeof(float));
+  }
+}
+// MatMul node_matmul_6  batch=2 M=128 K=128 N=48
+void op_node_matmul_6(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 128, 48, 1);
+}
+
+// Reshape node_view_13 (memcpy)
+static void op_node_view_13_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?32640:0, i1=part?65280:32640;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_13(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_13_half, &p);
+}
+
+// Pad node_pad_12  pads=[0, 0, 128, 0, 0, 0]  mode=constant  val=0.0  in=[1, 2, 32640] out=[1, 2, 32768] (generic per-axis)
+void op_node_pad_12(const float* x, float* y) {
+  for(int r=0;r<2;++r){
+    float* yr=y+(long)r*32768; const float* xr=x+(long)r*32640;
+    memset(yr,0,128*sizeof(float));
+    memcpy(yr+128,xr,32640*sizeof(float));
+  }
+}
+// Move slice_6_move  [Reshape+Slice] collapsed to one pass  out=[1, 2, 128, 255] strides=[65536, 32768, 256, 1] off=1  n=65280
+void op_slice_6_move(const float* x, float* y) {
+  for(int i0=0;i0<256;++i0)
+    memcpy(y+i0*255, x+1+i0*256, (size_t)255*sizeof(float));
+}
+
+// MatMul node_matmul_7  batch=2 M=128 K=255 N=48
+void op_node_matmul_7(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 255, 48, 0);
+}
+
+// Add node_add_5 (elementwise, dequant if q)
+static void op_node_add_5_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_5(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_5_half, &p);
+}
+
+// Transpose node_transpose_16 perm=[0, 1, 3, 2]
+static void op_node_transpose_16_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1=part?1:0;i1<(part?2:1);++i1) for(int i2t=0;i2t<48;i2t+=16) for(int i3t=0;i3t<128;i3t+=16) for(int i2=i2t;i2<(i2t+16<48?i2t+16:48);++i2) for(int i3=i3t;i3<(i3t+16<128?i3t+16:128);++i3) y[i0*12288+i1*6144+i2*128+i3*1]=x[i0*12288+i1*6144+i2*1+i3*48];
+}
+void op_node_transpose_16(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_16_half, &p);
+}
+
+// Reshape node_view_15 (memcpy)
+static void op_node_view_15_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_15(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_15_half, &p);
+}
+
+// QuantizeLinear view_15_QuantizeLinear
+static void op_view_15_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.014733300544321537f; const int z=6;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_view_15_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_view_15_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_9_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_9_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=6,W_ZP=0,Y_ZP=-14;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0010848192789334988f,0.0009779748675291429f,0.0009572575337192957f,0.0011685370447362836f,0.0011451974164623418f,0.0010066604133814813f,0.0022872349190936844f,0.0013264547709776638f,0.0011143585055383635f,0.0008741182512554767f,0.0010094991906440334f,0.0011889094411202945f,0.0015139713134705332f,0.0011742973772433359f,0.0015039817786130197f,0.0015873147055525808f,0.0009565650337730583f,0.0010402080718838937f,0.0012862118087873108f,0.0013941107206784126f,0.0010460774333185443f,0.0011215321014560404f,0.0009981397939393694f,0.0009930713488564894f,0.0008441073826604402f,0.0022903804824077286f,0.000966795289802179f,0.001268176271585031f,0.0012720204600659638f,0.0009029012756193276f,0.0016019032310816068f,0.0006467083216651554f,0.0012936829154223503f,0.001345466668351806f,0.0009206190013729427f,0.001434504100787338f,0.001454527534600513f,0.0012720399732688969f,0.0010325882973933253f,0.0013506285668011988f,0.001432210468162777f,0.001918715918767751f,0.0014055377573197005f,0.001285060092298509f,0.0015515661677669027f,0.0012780286890031012f,0.0008382083576572055f,0.00104397884522016f,0.001057247910717683f,0.001052919304786362f,0.0012914994492663654f,0.0012756438780939835f,0.0011258307813093208f,0.0008554771047370595f,0.0010239943503096986f,0.0012345285969796933f,0.0010267135982663927f,0.0012373315854530096f,0.001812370537840195f,0.0014332458929623509f,0.0012486906321450648f,0.001221766962261578f,0.0014190909455523047f,0.0010962947048179339f,0.0020742725474542506f,0.0007534633048479981f,0.0011650161804026018f,0.0015107816485677979f,0.0011900498697024668f,0.0004572414214136698f,0.001297884904292488f,0.0013134304517967476f,0.0008701401829517305f,0.0011266764992749999f,0.001261121592451147f,0.000934466812718888f,0.001154351646229284f,0.0012739219910656717f,0.0011547115466941404f,0.0008795748603213628f,0.001221855865464178f,0.0010131779106642214f,0.001189336981521775f,0.001247956743207853f,0.0014771706377832176f,0.0009805463226618292f,0.001227057052828893f,0.001151767328133229f,0.0011447554380407542f,0.001593877091952382f,0.0009548531221040932f,0.0015633260663990279f,0.0008937410956380383f,0.0013067072346032663f,0.0012612430468263525f,0.0006794751020376432f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_9_quant");
+}
+// EWFused add_6_ew  n=12288  [DequantizeLinear+Add]  2 ops -> 1 loop, intermediates in registers
+static void op_add_6_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  const float* in1=(const float*)p->a[1];
+  float* out0=(float*)p->a[2];
+  const int k0=part?6144:0, k1=part?12288:6144;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.019601373001933098f*(float)((int)in0[k]-(-14));
+    const float t1=in1[k]+t0;
+    out0[k]=t1;
+  }
+}
+void op_add_6_ew(const int8_t* in0, const float* in1, float* out0) {
+  Ptrs p={{(void*)in0, (void*)in1, (void*)out0}};
+  two_cores_run(op_add_6_ew_half, &p);
+}
+
+// Transpose node_transpose_17 perm=[0, 2, 1]
+static void op_node_transpose_17_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<96;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<96?i2t+16:96);++i2) y[i0*12288+i1*96+i2*1]=x[i0*12288+i1*1+i2*128];
+}
+void op_node_transpose_17(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_17_half, &p);
+}
+
+// LayerNormalization node_layer_norm_2 axis=2 x[1, 128, 96]  outer=128 inner=96 eps=1e-05
+static void op_node_layer_norm_2_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[96] = {0.5320554971694946f,0.610664963722229f,0.6639401316642761f,0.6105548739433289f,0.5805450677871704f,0.5685794949531555f,0.27642443776130676f,0.5819719433784485f,0.5417724847793579f,0.5742221474647522f,0.6817708015441895f,0.6232957243919373f,0.527599036693573f,0.598199188709259f,0.5024774670600891f,0.4863997995853424f,0.7796197533607483f,0.6718143224716187f,0.44924482703208923f,0.5589044690132141f,0.5909942984580994f,0.5802967548370361f,0.6720952391624451f,0.6952131390571594f,0.813574492931366f,0.46356871724128723f,0.5835562944412231f,0.6693258285522461f,0.48277905583381653f,0.7847242951393127f,0.4780603349208832f,0.8078392148017883f,0.5843685865402222f,0.5507805347442627f,0.639129102230072f,0.4990468919277191f,0.5546578168869019f,0.5840508341789246f,0.6218677163124084f,0.4539636969566345f,0.5312156677246094f,0.4600716531276703f,0.54728764295578f,0.4999067485332489f,0.6584320068359375f,0.5542226433753967f,0.6621822714805603f,0.7205455303192139f,0.6509643793106079f,0.610662579536438f,0.6524488925933838f,0.6216549873352051f,0.6023215055465698f,0.6733550429344177f,0.641667902469635f,0.5188952088356018f,0.6433705687522888f,0.8234573602676392f,0.6384933590888977f,0.5039613246917725f,0.559478759765625f,0.6844136714935303f,0.5480266809463501f,0.5814834237098694f,0.4551646113395691f,0.6233760714530945f,0.5143687129020691f,0.47590336203575134f,0.6539283990859985f,0.8544411659240723f,0.5725046992301941f,0.6363306641578674f,0.6591722965240479f,0.5617080330848694f,0.5920076966285706f,0.5912570953369141f,0.6884863376617432f,0.5450698733329773f,0.6355535984039307f,0.6435980200767517f,0.5849047303199768f,0.5929693579673767f,0.577944278717041f,0.4827132821083069f,0.48642322421073914f,0.6012861132621765f,0.5140324234962463f,0.5585006475448608f,0.5646336078643799f,0.5247882604598999f,0.6379761099815369f,0.5221982598304749f,0.6341289281845093f,0.5657313466072083f,0.598609983921051f,0.8037826418876648f};
+  static const float bi[96] = {-0.0075845979154109955f,0.1317003220319748f,-0.0533742681145668f,-0.01352015882730484f,-0.011933280155062675f,-0.1252897083759308f,-0.16458295285701752f,-0.002951507456600666f,-0.1861400455236435f,-0.10322852432727814f,-0.056298382580280304f,-0.06209663674235344f,-0.04685108736157417f,-0.028583262115716934f,-0.09050782769918442f,-0.011678802780807018f,0.14694391191005707f,-0.03239709511399269f,0.7032146453857422f,-0.09080877900123596f,-0.029882321134209633f,0.05973098427057266f,-0.0363328754901886f,0.2739824950695038f,-0.39091894030570984f,-0.16797539591789246f,0.01941487193107605f,0.020463664084672928f,-0.05272835120558739f,-0.05765190348029137f,0.04500063136219978f,0.03633200004696846f,0.18345482647418976f,-0.08931887894868851f,0.03717136010527611f,-0.02118486352264881f,-0.047922443598508835f,-0.04412315785884857f,-0.10303882509469986f,-0.009258203208446503f,-0.0710088312625885f,-0.016769349575042725f,-0.07372180372476578f,-0.08313267678022385f,0.008756414987146854f,-0.02097325213253498f,-0.006122774910181761f,0.0058206734247505665f,0.03508664295077324f,0.05580708757042885f,0.05176949128508568f,-0.057569727301597595f,-0.1711137294769287f,-0.08135661482810974f,-0.11543350666761398f,-0.006585185881704092f,-0.008405839093029499f,-0.1273462474346161f,-0.087938591837883f,-0.05536416918039322f,-0.07265575975179672f,-0.1455695778131485f,-0.013765580020844936f,0.03638962656259537f,-0.09988930076360703f,-0.20315435528755188f,-0.13128820061683655f,-0.17203564941883087f,-0.22137555480003357f,0.09606628865003586f,-0.19910098612308502f,0.0634479895234108f,0.16250044107437134f,-0.041666675359010696f,-0.24090605974197388f,-0.022361524403095245f,0.04759300500154495f,-0.016940295696258545f,-0.050713859498500824f,-0.0012640685308724642f,-0.020235680043697357f,-0.034122686833143234f,0.08655528724193573f,0.028959432616829872f,-0.12175250053405762f,-0.02468588389456272f,-0.0883980318903923f,-0.07076498866081238f,-0.15823428332805634f,-0.16555985808372498f,-0.044664379209280014f,0.09941288828849792f,-0.09008289128541946f,-0.0010936041362583637f,-0.07877003401517868f,-0.08327507227659225f};
+  const int OUTER=128, INNER=96;
+  const float EPS=9.999999747378752e-06f, INV_N=0.010416666666666666f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_2(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_2_half, &p);
+}
+
+// Transpose node_transpose_18 perm=[0, 2, 1]
+static void op_node_transpose_18_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_node_transpose_18(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_18_half, &p);
+}
+
+// Mul node_mul_7 (elementwise)
+void op_node_mul_7(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// QuantizeLinear mul_7_QuantizeLinear
+static void op_mul_7_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.028637483716011047f; const int z=-8;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_7_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_7_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_10_quant  K=384 Cin=96 Kw=3 s1 pad=1,1 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_10_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=384,Kw_=3,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=1,PR=1,X_ZP=-8,W_ZP=0,Y_ZP=28;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[384]={0.0017787126228509642f,0.0016208994673358056f,0.0020335188995612334f,0.0013717764066218385f,0.00226222716739288f,0.001573894403948351f,0.0019806379719243946f,0.0013450780606317863f,0.0012856557902459638f,0.001963770978907431f,0.0015875816829552705f,0.001624571813093885f,0.001721404116486951f,0.0014205723955320613f,0.0015149010118781078f,0.001987228355775268f,0.001736451962214965f,0.0017816680432176507f,0.0016124105451291507f,0.0016793670092512625f,0.0016196754754569536f,0.0014404016561639f,0.001638783739360639f,0.0025278348855898363f,0.002278192544378128f,0.001355598117230086f,0.00146753378457972f,0.0013377428997448627f,0.0013837438234385387f,0.0019509140675389163f,0.001530893037613062f,0.0017831622238087983f,0.0017531759032630217f,0.0014712024291225624f,0.0015641679804272296f,0.0014541978434291659f,0.0019449978600434496f,0.0013617278848447234f,0.0017535275187105298f,0.0016917137080993668f,0.001777493627612682f,0.001747922398355727f,0.0013800793427628376f,0.0021284308274286197f,0.0013833079128140096f,0.002139377541613356f,0.0019155915199252993f,0.0019380155174989861f,0.0017183380297846804f,0.0014364689299139026f,0.0014518069509164917f,0.0015600083696832086f,0.001533061394559616f,0.001520268421684319f,0.0013993158537744825f,0.001360594665269557f,0.0015590432778101798f,0.0016275137240249567f,0.0011992842314770258f,0.0015623503136243744f,0.0018012343325069056f,0.0015664804997072618f,0.0013802653288284934f,0.0015815011415032843f,0.0017410327712529482f,0.001489780031291653f,0.001678222963621528f,0.0015216100196773243f,0.0020176588221494755f,0.001513498528894455f,0.0014649696751939576f,0.001526490349558356f,0.0016366140869887521f,0.0016839711359452384f,0.0019525437126077354f,0.0017185055097741514f,0.0015391377721444605f,0.0015176865464654194f,0.001531336443198446f,0.0017976419329979439f,0.001640947099666623f,0.001796680542340152f,0.0013703937251397034f,0.0022983726802144277f,0.0019471586294987678f,0.0014948015625339734f,0.0016010294933363608f,0.0018661619754968956f,0.0015327447555960967f,0.001823563578970527f,0.002117765035480366f,0.001942206218450997f,0.0017499443722396603f,0.0014954588058296709f,0.0015448307963611405f,0.0022654388969147237f,0.0017048091627899016f,0.0014099370460791312f,0.0015865527451194047f,0.0014794969449988978f,0.0021547177833450876f,0.0023676298197278134f,0.0019256936167929692f,0.0015546227313919555f,0.0015520895271534216f,0.001994764955301461f,0.0021254287717499478f,0.0018819430319633448f,0.0015864022907200236f,0.0020516600359235092f,0.001404957431099369f,0.002019789056579089f,0.0013543508076952415f,0.0015550504068125826f,0.0023180233572110843f,0.0019312768999778741f,0.001320800957119351f,0.001876543884236477f,0.0016648830436645943f,0.0016312173450517883f,0.0017354581859238502f,0.0015244938215291763f,0.001875134646535017f,0.0024231400906689652f,0.0016640345400715287f,0.0013643408502716132f,0.002016004378938569f,0.0031418246696639173f,0.0017671087579009112f,0.0014329321411638758f,0.0015952779899189374f,0.0013971749783510626f,0.0015600957183628f,0.0016269596521039887f,0.0016163308723081042f,0.0014275552007284294f,0.0020287384099612177f,0.0014577168663460556f,0.0015643656253208815f,0.00222200809708157f,0.001723558038694081f,0.001550166653307457f,0.0014430845745587676f,0.0020290618961729253f,0.0012784072377955843f,0.0012926769955504153f,0.002339671950192635f,0.0016353316159091566f,0.0017294929373264942f,0.001610612864888575f,0.001315925994000413f,0.0014379069445638298f,0.0016350980692277067f,0.0023981385668042825f,0.001631033209593751f,0.0016831187460761739f,0.002391505063795899f,0.0015291204331057166f,0.0017079529750121476f,0.0015381536190129616f,0.0018473116862952243f,0.001654823880893673f,0.0016743259540985672f,0.0016728573118925546f,0.0014763975473594947f,0.0017034928255908882f,0.0015257664843883938f,0.0015676469376891796f,0.0019178938608634302f,0.0023140254895729173f,0.00171800621583869f,0.0014863746356825371f,0.001665861644973238f,0.0015301407656161563f,0.0021030460427261533f,0.0016648153114257587f,0.0017687759703043852f,0.0019839701760022005f,0.0023544427599601647f,0.001740439281389707f,0.001700143225801469f,0.0015397537468902663f,0.0026288615911501507f,0.0017901234694264114f,0.0015661209266469942f,0.0015033501668363237f,0.0018266837034152568f,0.002075826935752265f,0.0019144013941658653f,0.0019837171979407565f,0.001643044208219866f,0.001990223934327275f,0.0024879740929134608f,0.0016722595656317907f,0.0015466182057294335f,0.0025159084597318852f,0.0023469970252680376f,0.0017230981627008929f,0.001448369724856338f,0.0017167081996550995f,0.0015927243364662193f,0.0018162318417076974f,0.0016211111768473579f,0.0018275414600464146f,0.002241038080282994f,0.0018368762949954693f,0.0015299634774063077f,0.0023470888154059136f,0.0016140890462390974f,0.0014857481124733063f,0.001433111094920581f,0.001540174390001943f,0.001549585840106402f,0.002060111020673986f,0.001749696575879548f,0.0015221698284819095f,0.001863961788099304f,0.0011566286511752466f,0.002202111659393181f,0.0017802319717057228f,0.0017494565520714332f,0.0017129261128652452f,0.0016532234754252258f,0.001433232957432257f,0.0022831414392714237f,0.0017434783492207482f,0.0016643038034800154f,0.0013918921413130154f,0.0020403713294508807f,0.0014635373974276476f,0.0014267211318747877f,0.0011865499228632342f,0.0016421647994795722f,0.0015949393287247586f,0.0013917920234408564f,0.0015641881520502708f,0.0013956558145570659f,0.0019261812519004342f,0.002021998497014773f,0.0016814409852092748f,0.0014567987799065357f,0.0020178399966353233f,0.0016970504903494924f,0.0017373480264238253f,0.001468715212483347f,0.0020375025175207386f,0.0018851891827868922f,0.0016995993322224026f,0.0018099943687296654f,0.0018166904222755528f,0.0018389645206321437f,0.0014958029263163243f,0.0014844568510075232f,0.0014518387813675293f,0.0015672423948637833f,0.0019212027472852433f,0.0011617119001816427f,0.0018366412678279243f,0.0020812233075677053f,0.0023023165101101356f,0.0018775532056315872f,0.0011394647281659002f,0.0015675351609890243f,0.0016860308622245884f,0.001312133728868657f,0.0018399958642579136f,0.0018698772553517233f,0.002034377026313915f,0.0017037828158047016f,0.001444339193993705f,0.001534227369889629f,0.001365968367141671f,0.0017858396829111916f,0.0023774928180911774f,0.0018118383141607027f,0.0015048188090423366f,0.0015988677985772333f,0.0015806720692902127f,0.0016281257199643826f,0.0018489280069891906f,0.0021939769434847003f,0.002149417643125807f,0.0017496464244130877f,0.0018800546719494645f,0.0015093239282287247f,0.0016169994968406552f,0.0016965226970567066f,0.002488377525374286f,0.0019074843780703336f,0.0018540582614290956f,0.0017250287165684742f,0.0018384060072528913f,0.001851330650860242f,0.002031940146201922f,0.0013561128637391616f,0.0016141782455263074f,0.002099808034576127f,0.00180195440393125f,0.0016050229195162435f,0.001672134094435259f,0.0017540773342339753f,0.0014094231323434838f,0.00196945789611897f,0.0018836368931165247f,0.0020672830504993417f,0.001520661213151338f,0.0015274355473994861f,0.001847594089017802f,0.0016224702630823575f,0.0013911891880091418f,0.0015521940864838648f,0.0012056781733291988f,0.0018906175701141317f,0.001853259169059443f,0.0015203898215440902f,0.0014235989717616777f,0.001284401725993312f,0.0016168521884742256f,0.0021335875455574687f,0.0018214516655563361f,0.0017394410636403076f,0.0016065885335614638f,0.001897023263324682f,0.0014163116490816913f,0.0017128748510342137f,0.0015132379633417755f,0.0014518581202171421f,0.0017237790012437255f,0.0016621867083644929f,0.0016767633893928458f,0.0018934865671050359f,0.0015621989339211842f,0.0015130226451453672f,0.0014519193753293133f,0.00202690945445189f,0.0017474504934130186f,0.0021480724364479464f,0.0015723619157795013f,0.0023151203090400006f,0.001395836341330247f,0.001327906827722347f,0.0016092943069604198f,0.00177438127571995f,0.0016714069907019645f,0.0015849182884707775f,0.0020037652003930977f,0.0020950688135260034f,0.0016170013474482736f,0.0013912885656382533f,0.0017680790314752717f,0.001787260579440648f,0.0013105093580315507f,0.0016225211547918653f,0.0015102563568772877f,0.0014109614499263317f,0.0013909412065882677f,0.0012091054986385936f,0.001701192520321138f,0.0018300834546711364f,0.0012722213967701077f,0.0017977307621636302f,0.001747996977842751f,0.0014748147226634227f,0.0015094346870946898f,0.0016720313857124343f,0.0020737918225542406f,0.0023019593428397723f,0.001646466351827929f,0.0014708642305802883f,0.001979440443734487f,0.0017816143755967153f,0.0017258500162295484f,0.0018182327186647804f,0.0016573927093288625f,0.0014107195755105985f,0.0021027216312106364f,0.0017579665712049387f,0.0016134524372183458f,0.001794901368175761f,0.0016428043694725132f,0.001896024490392997f,0.001955968817187988f,0.0011591539903314022f,0.001657004266789747f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_10_quant");
+}
+// EWFused relu_1_ew  n=49152  [DequantizeLinear+Relu]  2 ops -> 1 loop, intermediates in registers
+static void op_relu_1_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  float* out0=(float*)p->a[1];
+  const int k0=part?24576:0, k1=part?49152:24576;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.03602970018982887f*(float)((int)in0[k]-(28));
+    const float t1=(t0>0?t0:0.0f);
+    out0[k]=t1;
+  }
+}
+void op_relu_1_ew(const int8_t* in0, float* out0) {
+  Ptrs p={{(void*)in0, (void*)out0}};
+  two_cores_run(op_relu_1_ew_half, &p);
+}
+
+// Mul node_mul_8 (elementwise)
+void op_node_mul_8(const float* a, const float* b, float* y) {
+  for(int i=0;i<49152;++i) y[i]=a[i]*b[i%128];
+}
+
+// QuantizeLinear mul_8_QuantizeLinear
+static void op_mul_8_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?24576:0, i1=part?49152:24576;
+  const float s=0.010864408686757088f; const int z=-128;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_8_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_8_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_11_quant  K=96 Cin=384 Kw=3 s1 pad=1,1 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_11_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=384,L=128,K_out=96,Kw_=3,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=1,PR=1,X_ZP=-128,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0005801277601418593f,0.0006706529470861746f,0.0005157371492300608f,0.0006849818726669145f,0.0008889212364565384f,0.00045346964423438716f,0.0008356010955358579f,0.0005816225426332686f,0.0007995080922931007f,0.0006311461427477736f,0.0004641996309246353f,0.0006612532772928976f,0.0008422715282034401f,0.0006291460060237933f,0.0008974586525572249f,0.000717068826405714f,0.000633165431657428f,0.0005844457166696499f,0.001484002952238592f,0.0006364737437303914f,0.0006721102865479197f,0.0006384826458726829f,0.0005391458828364596f,0.0006538382400732935f,0.0005044628452628413f,0.0007568205557852469f,0.0006100957120043211f,0.0006791514508096189f,0.0006032932913904938f,0.0010803324361231938f,0.0009178816718848033f,0.0006064316658159695f,0.0007583629147378938f,0.0007023082166399423f,0.0007236690343924917f,0.0005897713416331109f,0.0005811577221269915f,0.000869194586546692f,0.000502779834279954f,0.0010084689767646642f,0.0007836508932296011f,0.0008927607936797433f,0.0007114677241049271f,0.0007775249298404639f,0.0005579963455853021f,0.0005274654815989316f,0.0007080623337574894f,0.00048697781175137216f,0.0006424321001613026f,0.0006360647077649265f,0.0012736174086221078f,0.000648250767237973f,0.000584215738440089f,0.00048515769543929524f,0.0007163157604383282f,0.0006384927286370986f,0.000915994725591499f,0.0006794840807010196f,0.0009492385625458889f,0.0009545483793560952f,0.0008842423270960992f,0.0006836923934991847f,0.0008688581566184512f,0.0006844165791865859f,0.0009603157206018457f,0.0006388299185727073f,0.0007828969152533737f,0.001857600888810532f,0.0008616372759477957f,0.0016239268954204265f,0.0007074465757879247f,0.0007156913383847682f,0.0005824414252387244f,0.0007978607509893521f,0.000726834313078795f,0.0006419357646828319f,0.0005937803804993829f,0.0007829363849693524f,0.0006507012336610805f,0.0005856005225317678f,0.0008248897036925472f,0.0008441143940693996f,0.0006814120673921966f,0.0006935953908387182f,0.0007777270411331976f,0.0004941236543612258f,0.0006390119150037676f,0.0006131119279121779f,0.0007235432278395065f,0.000800913649919505f,0.0006442735473468418f,0.0009768806385264395f,0.0008010218243015523f,0.0007418936057401959f,0.0006469564240230879f,0.0005919864084407656f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_11_quant");
+}
+// DequantizeLinear conv1d_11_DequantizeLinear
+static void op_conv1d_11_DequantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.04992518573999405f; const int z=0;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_11_DequantizeLinear(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_11_DequantizeLinear_half, &p);
+}
+
+// Mul node_mul_9 (elementwise)
+void op_node_mul_9(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// Add node_add_7 (elementwise, dequant if q)
+static void op_node_add_7_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_7(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_7_half, &p);
+}
+
+// Transpose node_transpose_19 perm=[0, 2, 1]
+static void op_node_transpose_19_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<96;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<96?i2t+16:96);++i2) y[i0*12288+i1*96+i2*1]=x[i0*12288+i1*1+i2*128];
+}
+void op_node_transpose_19(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_19_half, &p);
+}
+
+// LayerNormalization node_layer_norm_3 axis=2 x[1, 128, 96]  outer=128 inner=96 eps=1e-05
+static void op_node_layer_norm_3_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[96] = {0.5773821473121643f,0.5937857031822205f,0.5941407680511475f,0.671154260635376f,0.6883459687232971f,0.6209374666213989f,0.6721371412277222f,0.6602333188056946f,0.5066112875938416f,0.6038247346878052f,0.6566644906997681f,0.6270264983177185f,0.513832151889801f,0.5442706346511841f,0.4641868770122528f,0.6412512063980103f,0.6043573617935181f,0.6933925747871399f,0.5254210829734802f,0.5321413278579712f,0.6153956055641174f,0.6783956289291382f,0.6859937906265259f,0.5544149875640869f,0.5483711361885071f,0.5402154326438904f,0.6350697875022888f,0.6457052826881409f,0.5335891842842102f,0.6608116626739502f,0.6053078770637512f,0.6200456023216248f,0.5694534778594971f,0.5679073929786682f,0.6338866353034973f,0.5933751463890076f,0.5514932870864868f,0.5465697646141052f,0.6249486207962036f,0.5990842580795288f,0.5295466780662537f,0.6322065591812134f,0.5745590925216675f,0.5198785662651062f,0.6778844594955444f,0.6520634889602661f,0.5207867622375488f,0.678364634513855f,0.6029149293899536f,0.5942215323448181f,0.6454715132713318f,0.6099016666412354f,0.512717068195343f,0.7123756408691406f,0.5869439840316772f,0.73729407787323f,0.7189947962760925f,0.7889572978019714f,0.4327113628387451f,0.5406823754310608f,0.7027075886726379f,0.4890977442264557f,0.5859158039093018f,0.5832419991493225f,0.5884929299354553f,0.49085402488708496f,0.5312137603759766f,0.5264057517051697f,0.5010215640068054f,0.7633362412452698f,0.44881731271743774f,0.5815595388412476f,0.5152308344841003f,0.5713896751403809f,0.5389117002487183f,0.5899263620376587f,0.5529204607009888f,0.55045485496521f,0.6509489417076111f,0.6588128805160522f,0.6125019788742065f,0.5692760944366455f,0.5520100593566895f,0.5765305757522583f,0.6133268475532532f,0.644523024559021f,0.5255162715911865f,0.6330995559692383f,0.4917120635509491f,0.5269332528114319f,0.6560643911361694f,0.705727756023407f,0.47559353709220886f,0.6539339423179626f,0.5802080035209656f,0.6836766004562378f};
+  static const float bi[96] = {-0.014909652061760426f,0.07889478653669357f,0.0018516619456931949f,-0.011042690835893154f,0.02131768874824047f,0.07218651473522186f,-0.05796411633491516f,-0.005697892513126135f,-0.09326546639204025f,-0.05232153460383415f,0.05400094389915466f,-0.03017079271376133f,0.04373205825686455f,0.007087972015142441f,0.037345483899116516f,-0.06807685643434525f,0.040076471865177155f,-0.06335453689098358f,1.447188377380371f,0.028376493602991104f,0.04521387442946434f,0.02681613154709339f,0.01742633804678917f,0.05476531758904457f,-0.03492603823542595f,0.05026710033416748f,-0.002818340202793479f,0.04546209052205086f,0.0036604530178010464f,0.08128757029771805f,0.027711378410458565f,-0.08131199330091476f,0.03146843612194061f,0.005165683571249247f,0.059667155146598816f,0.0366542674601078f,-0.0006143503123894334f,0.06744927167892456f,0.0049056909047067165f,0.014264874160289764f,-0.01949850097298622f,-0.0008783811354078352f,0.011220129206776619f,0.025640228763222694f,-0.020022187381982803f,-0.0004078361380379647f,0.058323800563812256f,-0.03339194133877754f,-0.028189780190587044f,0.008932349272072315f,-0.0033939590211957693f,0.06224241480231285f,0.017159895971417427f,0.0104608703404665f,-0.012096310965716839f,0.00808993261307478f,0.015674421563744545f,-0.015130642801523209f,-0.0127586480230093f,0.05679478496313095f,0.010323681868612766f,-0.0228422861546278f,0.007748311851173639f,-0.0038862982764840126f,0.06796794384717941f,-0.024750109761953354f,-0.011857143603265285f,0.004286598414182663f,0.036477357149124146f,0.04130254685878754f,-0.026484834030270576f,-0.05710655450820923f,0.03780292347073555f,0.020265471190214157f,-0.02828977443277836f,0.026161689311265945f,0.02409360185265541f,-0.053685419261455536f,-0.010023766197264194f,0.010295361280441284f,-0.006345725618302822f,0.012894608080387115f,-0.0043545919470489025f,-0.023160843178629875f,-0.020215842872858047f,-0.014794299378991127f,-0.020688941702246666f,0.042739417403936386f,0.02447468228638172f,0.060976676642894745f,-0.06122702732682228f,0.016164926812052727f,0.02766256034374237f,-0.014820181764662266f,0.001008161692880094f,0.028592802584171295f};
+  const int OUTER=128, INNER=96;
+  const float EPS=9.999999747378752e-06f, INV_N=0.010416666666666666f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_3(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_3_half, &p);
+}
+
+// Transpose node_transpose_20 perm=[0, 2, 1]
+static void op_node_transpose_20_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_node_transpose_20(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_20_half, &p);
+}
+
+// QuantizeLinear transpose_20_QuantizeLinear
+static void op_transpose_20_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.03610216826200485f; const int z=-5;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_transpose_20_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_transpose_20_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_12_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_12_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=-5,W_ZP=0,Y_ZP=15;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.00286614227498111f,0.0021629974749925633f,0.0021703943218465143f,0.00242961522848608f,0.0027723575342540885f,0.0016685469665113808f,0.0017384447070094237f,0.0023330020670319558f,0.0019602562955129063f,0.0018100407310796243f,0.00195723841665069f,0.0033016219440119847f,0.0025406513749505182f,0.0024291309817003016f,0.0029283994493154108f,0.0017496882835681977f,0.002493039018075949f,0.0023759087489260804f,0.002046801729183045f,0.0018221823528781255f,0.0020896619014988747f,0.0025722986351109107f,0.0018911942455013373f,0.0033407985121292174f,0.002339358832041876f,0.002032865954804185f,0.002067429639109434f,0.0024388129535701923f,0.0023055290415235482f,0.0032755344023628875f,0.0026108594072919906f,0.002862185313015965f,0.0019773702244085976f,0.002062197995515623f,0.0018739777219476418f,0.0017142628041357162f,0.0020720420669451596f,0.00149588163901369f,0.002677128488730501f,0.001957509722524078f,0.0027478460745400594f,0.002245861812333523f,0.0021147260044373515f,0.001759817796135114f,0.00297988920029814f,0.002067825654489329f,0.001803898160916803f,0.002196268010630706f,0.00402137271534504f,0.003167466205360437f,0.003619453354864136f,0.003659758008243153f,0.0023915701654525657f,0.0029945440492355428f,0.003994951627063365f,0.0026229922515475295f,0.0024337559488831167f,0.0023225447075356847f,0.003141671400468844f,0.00249370884719865f,0.0033720449691590076f,0.0025417254270257545f,0.002212063256188854f,0.002317089863563683f,0.003656167879177404f,0.0038668022356676216f,0.001941404413110629f,0.002895775943987079f,0.003425862934914038f,0.0029612215323040116f,0.0027960142664728805f,0.002138611408749428f,0.003021234619485574f,0.002575098557321901f,0.002362560499955389f,0.002517431239998565f,0.0030713229274399703f,0.002411312113510059f,0.00305759188640086f,0.002088105882519149f,0.0021634019259332274f,0.0037936374252824775f,0.0024991527477404647f,0.004190900584206908f,0.0031742021146287137f,0.003011922900337013f,0.002126309853278505f,0.0032074094975551516f,0.002659074108803107f,0.0033236704479695342f,0.0022599266279933394f,0.0024984058586301964f,0.0027329953837999335f,0.003026818504738532f,0.002983728064412516f,0.0026131810104085542f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_12_quant");
+}
+// Conv1D node_conv1d_13_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_13_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=-5,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0035950042471571114f,0.003420301512212227f,0.002518647102931673f,0.0030555544770789226f,0.003408654063787003f,0.0026393491957215206f,0.0025839785860666703f,0.002546899821704675f,0.002958445633250162f,0.0030588014744327963f,0.0025873795276602804f,0.004613245124906773f,0.0027529556851640844f,0.002719662859228881f,0.0021181867752194513f,0.002956384960179142f,0.0027746773536247303f,0.003029381504114607f,0.0026887140727528845f,0.002232292834155036f,0.0038130252563577318f,0.0025569119191088405f,0.002501877534572282f,0.0033214532347082856f,0.002904382868463869f,0.0021373398908517876f,0.0020889136649812935f,0.002119137006256762f,0.002773829161733935f,0.0031163065959002043f,0.0031858517917210836f,0.0029969450441006272f,0.0026209113077516766f,0.0029809525535673042f,0.0022252122165302046f,0.0036480681454250444f,0.003714900653014392f,0.0033451919814109993f,0.004076460906151312f,0.0033185476393586414f,0.0033647777757206832f,0.0027225335787153635f,0.00235133505383254f,0.0028047804004190597f,0.006686538898908441f,0.0037426569356727043f,0.003119397469272894f,0.0022702806869345188f,0.0051451995815497255f,0.0028525104713647276f,0.0024633895673644166f,0.0034716575830559693f,0.003713035884205974f,0.002903492989017888f,0.004584492155471548f,0.003030916042093714f,0.002494860129449431f,0.0027073405083579455f,0.003025907541182503f,0.0030225580959805922f,0.0030017562784108312f,0.002946603642900741f,0.003366289153946909f,0.003109957281531041f,0.0032173754850038827f,0.003580292899659612f,0.002415567674810269f,0.0035505238982421264f,0.003390458127117842f,0.0030781445000387544f,0.0032763816309256404f,0.0033694960985516833f,0.002676996872601338f,0.003999020959274925f,0.00391614609956664f,0.0029178277861803157f,0.0035668032972434897f,0.002238575802643888f,0.0036824282272665265f,0.0023904750362009172f,0.003240956745387008f,0.00292429507905533f,0.002694013296679669f,0.0029471194242207776f,0.004109003356093181f,0.0027430931725167603f,0.0036402480505141163f,0.0025033548543383893f,0.002859919957480465f,0.0033057005157341975f,0.0026885252526499866f,0.003089547544954166f,0.003264232024564427f,0.003077806095179015f,0.004367113625062606f,0.0033963930181442814f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_13_quant");
+}
+// Conv1D node_conv1d_14_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_14_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=-5,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.004614165479866634f,0.004702005319407947f,0.0038110403867640456f,0.005574850161242411f,0.0035510037196112543f,0.004092304162799995f,0.003672711503524783f,0.004891758728960834f,0.0041051514895523375f,0.0030637125619488643f,0.004616875436469132f,0.004057416305973144f,0.003715255458148506f,0.004398145223729025f,0.004325690913127297f,0.005198235184735065f,0.0046582778996701185f,0.004175442466451804f,0.004757439056931604f,0.0030852501314112823f,0.005530594934397028f,0.0043353033709069245f,0.005868903369283987f,0.004117604167114572f,0.004438001414736491f,0.003771945270447774f,0.003858851798426414f,0.0035271539787018946f,0.004711881198285128f,0.005629641267077529f,0.005930594564015121f,0.004927551673661333f,0.004302823453087207f,0.004921139348006393f,0.003459040085507034f,0.003429784905079358f,0.004036848232290096f,0.004937716543815868f,0.003988798246025638f,0.004034612530154441f,0.004178429835382312f,0.004980517165150029f,0.004330974291221289f,0.0046757129026434256f,0.003019046282401804f,0.004486542300207471f,0.003610595264861514f,0.003969764383130545f,0.005103148370273667f,0.0035893669498378f,0.0035566757161925723f,0.0035789934173669786f,0.003219666535913149f,0.004302730821492463f,0.004007164389508615f,0.005117141048098527f,0.004456592865275435f,0.005236246463147204f,0.0038635089483434358f,0.0029814306180922187f,0.0050490235364819966f,0.0036119830501859015f,0.00584138503125777f,0.0037083604350428277f,0.0036729703412882223f,0.003639770357556234f,0.004945950141711226f,0.004146580970301792f,0.0039071922233368936f,0.0036994195563250978f,0.004650984608952661f,0.004499501556803465f,0.005496916112864082f,0.005669532677389247f,0.0037288513157302553f,0.004508624803973347f,0.004183162730926286f,0.003717123528642519f,0.004784267965015687f,0.005021740154636199f,0.00439648991642919f,0.004092792408497293f,0.003845457607545723f,0.005074207268846921f,0.004275808799357413f,0.0038700028090999997f,0.004806042179255304f,0.0048253438053539556f,0.004611272189899538f,0.004095307452785849f,0.004077558853267835f,0.003948626046192351f,0.00548336198774559f,0.004501273136052952f,0.004358632541552069f,0.0035641188095671557f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_14_quant");
+}
+// Reshape node_view_17 (memcpy)
+static void op_node_view_17_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_17(const int8_t* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_17_half, &p);
+}
+
+// DequantizeLinear conv1d_13_DequantizeLinear__sunk
+static void op_conv1d_13_DequantizeLinear__sunk_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.030850231647491455f; const int z=0;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_13_DequantizeLinear__sunk(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_13_DequantizeLinear__sunk_half, &p);
+}
+
+// Move transpose_21_move  [Reshape+Transpose] collapsed to one pass  out=[1, 2, 128, 48] strides=[12288, 6144, 1, 128] off=0  n=12288
+void op_transpose_21_move(const int8_t* x, int8_t* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<48;++i2)
+        y[i0*6144+i1*48+i2*1]=x[0+i0*6144+i1*1+i2*128];
+}
+
+// Move transpose_23_move  [Reshape+Transpose] collapsed to one pass  out=[1, 2, 128, 48] strides=[12288, 6144, 1, 128] off=0  n=12288
+void op_transpose_23_move(const int8_t* x, int8_t* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      for(int i2=0;i2<48;++i2)
+        y[i0*6144+i1*48+i2*1]=x[0+i0*6144+i1*1+i2*128];
+}
+
+// DequantizeLinear conv1d_14_DequantizeLinear__sunk
+static void op_conv1d_14_DequantizeLinear__sunk_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.01742270216345787f; const int z=0;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_14_DequantizeLinear__sunk(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_14_DequantizeLinear__sunk_half, &p);
+}
+
+// EWFused div_4_ew  n=12288  [DequantizeLinear+Div]  2 ops -> 1 loop, intermediates in registers
+static void op_div_4_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  float* out0=(float*)p->a[1];
+  const int k0=part?6144:0, k1=part?12288:6144;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.03686898574233055f*(float)((int)in0[k]-(15));
+    const float t1=t0/6.928203105926514f;
+    out0[k]=t1;
+  }
+}
+void op_div_4_ew(const int8_t* in0, float* out0) {
+  Ptrs p={{(void*)in0, (void*)out0}};
+  two_cores_run(op_div_4_ew_half, &p);
+}
+
+// MatMul node_matmul_9  batch=2 M=128 K=48 N=255
+void op_node_matmul_9(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 48, 255, 0);
+}
+
+// MatMul node_matmul_8  batch=2 M=128 K=48 N=128
+void op_node_matmul_8(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 48, 128, 1);
+}
+
+// Pad node_pad_17  pads=[0, 0, 0, 0, 0, 0, 0, 1]  mode=constant  val=0.0  in=[1, 2, 128, 255] out=[1, 2, 128, 256] (generic per-axis)
+void op_node_pad_17(const float* x, float* y) {
+  for(int r=0;r<256;++r){
+    float* yr=y+(long)r*256; const float* xr=x+(long)r*255;
+    memcpy(yr+0,xr,255*sizeof(float));
+    memset(yr+255,0,1*sizeof(float));
+  }
+}
+// Reshape node_view_19 (memcpy)
+static void op_node_view_19_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?32768:0, i1=part?65536:32768;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_19(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_19_half, &p);
+}
+
+// Pad node_pad_18  pads=[0, 0, 0, 0, 0, 127]  mode=constant  val=0.0  in=[1, 2, 32768] out=[1, 2, 32895] (generic per-axis)
+void op_node_pad_18(const float* x, float* y) {
+  for(int r=0;r<2;++r){
+    float* yr=y+(long)r*32895; const float* xr=x+(long)r*32768;
+    memcpy(yr+0,xr,32768*sizeof(float));
+    memset(yr+32768,0,127*sizeof(float));
+  }
+}
+// Move slice_8_move  [Reshape+Slice+Slice] collapsed to one pass  out=[1, 2, 128, 128] strides=[65790, 32895, 255, 1] off=127  n=32768
+void op_slice_8_move(const float* x, float* y) {
+  for(int i0=0;i0<2;++i0)
+    for(int i1=0;i1<128;++i1)
+      memcpy(y+i0*16384+i1*128, x+127+i0*32895+i1*255, (size_t)128*sizeof(float));
+}
+
+// Add node_add_8 (elementwise, dequant if q)
+static void op_node_add_8_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?16384:0, i1=part?32768:16384;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_8(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_8_half, &p);
+}
+
+// Where node_masked_fill_2  cond[1, 1, 128, 128] x[1] y[1, 2, 128, 128] -> [1, 2, 128, 128]
+void op_node_masked_fill_2(const float* c, const float* v, float* y) {
+  static const float x[1] = {-10000.0f};
+  int n=0;
+  for(int i0=0;i0<1;++i0)
+    for(int i1=0;i1<2;++i1)
+      for(int i2=0;i2<128;++i2)
+        for(int i3=0;i3<128;++i3) {
+          y[n]=(c[i2*128+i3]!=0)?(float)x[0]:(float)v[n];
+          ++n; }
+}
+
+// Softmax node_softmax_2 axis=3 (ad=128)
+static void op_node_softmax_2_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  int outer=256, ad=128, inner=1;
+  for(int o=part?outer/2:0;o<(part?outer:outer/2);++o) for(int k=0;k<inner;++k){
+    float m=-1e30f;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; float v=x[idx]; if(v>m)m=v; }
+    float s=0.f;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; float v=x[idx]; float e=expf(v-m); y[idx]=e; s+=e; }
+    float inv=1.f/s;
+    for(int a=0;a<ad;++a){ int idx=(o*ad+a)*inner+k; y[idx]*=inv; }
+  }
+}
+void op_node_softmax_2(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_softmax_2_half, &p);
+}
+
+// Pad node_pad_19  pads=[0, 0, 0, 0, 0, 0, 0, 127]  mode=constant  val=0.0  in=[1, 2, 128, 128] out=[1, 2, 128, 255] (generic per-axis)
+void op_node_pad_19(const float* x, float* y) {
+  for(int r=0;r<256;++r){
+    float* yr=y+(long)r*255; const float* xr=x+(long)r*128;
+    memcpy(yr+0,xr,128*sizeof(float));
+    memset(yr+128,0,127*sizeof(float));
+  }
+}
+// MatMul node_matmul_10  batch=2 M=128 K=128 N=48
+void op_node_matmul_10(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 128, 48, 1);
+}
+
+// Reshape node_view_21 (memcpy)
+static void op_node_view_21_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?32640:0, i1=part?65280:32640;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_21(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_21_half, &p);
+}
+
+// Pad node_pad_20  pads=[0, 0, 128, 0, 0, 0]  mode=constant  val=0.0  in=[1, 2, 32640] out=[1, 2, 32768] (generic per-axis)
+void op_node_pad_20(const float* x, float* y) {
+  for(int r=0;r<2;++r){
+    float* yr=y+(long)r*32768; const float* xr=x+(long)r*32640;
+    memset(yr,0,128*sizeof(float));
+    memcpy(yr+128,xr,32640*sizeof(float));
+  }
+}
+// Move slice_9_move  [Reshape+Slice] collapsed to one pass  out=[1, 2, 128, 255] strides=[65536, 32768, 256, 1] off=1  n=65280
+void op_slice_9_move(const float* x, float* y) {
+  for(int i0=0;i0<256;++i0)
+    memcpy(y+i0*255, x+1+i0*256, (size_t)255*sizeof(float));
+}
+
+// MatMul node_matmul_11  batch=2 M=128 K=255 N=48
+void op_node_matmul_11(const float* A, const float* B, float* Y) {
+  matmul_f32(A, B, Y, 2, 128, 255, 48, 0);
+}
+
+// Add node_add_9 (elementwise, dequant if q)
+static void op_node_add_9_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_9(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_9_half, &p);
+}
+
+// Transpose node_transpose_26 perm=[0, 1, 3, 2]
+static void op_node_transpose_26_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1=part?1:0;i1<(part?2:1);++i1) for(int i2t=0;i2t<48;i2t+=16) for(int i3t=0;i3t<128;i3t+=16) for(int i2=i2t;i2<(i2t+16<48?i2t+16:48);++i2) for(int i3=i3t;i3<(i3t+16<128?i3t+16:128);++i3) y[i0*12288+i1*6144+i2*128+i3*1]=x[i0*12288+i1*6144+i2*1+i3*48];
+}
+void op_node_transpose_26(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_26_half, &p);
+}
+
+// Reshape node_view_23 (memcpy)
+static void op_node_view_23_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=x[i];
+}
+void op_node_view_23(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_view_23_half, &p);
+}
+
+// QuantizeLinear view_23_QuantizeLinear
+static void op_view_23_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.010317914187908173f; const int z=0;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_view_23_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_view_23_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_15_quant  K=96 Cin=96 Kw=1 s1 pad=0,0 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_15_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=96,Kw_=1,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=0,PR=0,X_ZP=0,W_ZP=0,Y_ZP=-1;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.0009597543392094262f,0.0009185038889623321f,0.000889327825996695f,0.000897799175577793f,0.0006907360408486956f,0.0009492278223609029f,0.0017597780502703344f,0.0008435361356960173f,0.001726555742330928f,0.0007553759118927108f,0.0007740732886084304f,0.0009448830662771309f,0.0009733169807280725f,0.0012097992025973771f,0.0014418244901444534f,0.0014946043513381722f,0.0008416548274929481f,0.0006016761114419414f,0.0014804413325755176f,0.0010197298666268278f,0.0012624598313996079f,0.0008649300914475138f,0.0008808425401620463f,0.0008221854511515327f,0.0006028516602368081f,0.0013611856279718817f,0.0013037945873780573f,0.000861449469110133f,0.0013754591044478632f,0.0008244955142169229f,0.0013558538066212017f,0.0005816411554772658f,0.0009583866937838287f,0.0010359328260095102f,0.0008467659914957444f,0.0014388668214202448f,0.0009916179484539094f,0.0009923428056910516f,0.0008138662820181566f,0.0009462219789330626f,0.0011083662457597786f,0.0013735594726521627f,0.0009024221405750372f,0.001477569948186563f,0.0008294908008522339f,0.0010609376478507055f,0.0009063271304356582f,0.0006543258579227268f,0.0012008177173153233f,0.0010335072296816608f,0.0010287851624369458f,0.001045701795643427f,0.0008858791194004701f,0.0008047505957759863f,0.0010223496242155639f,0.0011461775383251177f,0.0007106284943195039f,0.0006425124743034452f,0.001001902387416684f,0.001261202471634824f,0.001515405672208744f,0.001038467245551813f,0.0011007260818688379f,0.0012498787494674547f,0.0012783294390384108f,0.0008063125745149833f,0.001093434066237892f,0.0013524449301817293f,0.000870810416209542f,0.000488089838232561f,0.000834894626179592f,0.0010959840565326186f,0.0010660456288820118f,0.0012489372781164835f,0.0011122014683263902f,0.0010217427089760625f,0.001144921813059207f,0.001033810816340796f,0.0006589347576270357f,0.0008778898609607136f,0.00117058576807759f,0.0009429952200785689f,0.0010478324079377895f,0.0011675413848868444f,0.0011262202210569198f,0.0009466265604173112f,0.0015371436469599237f,0.0010958360913714644f,0.0011280875069801819f,0.0009009615007661794f,0.0012455517147925187f,0.000519553726476287f,0.0010195341568933246f,0.000993963884468254f,0.0007155837357324213f,0.0004694330659099024f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_15_quant");
+}
+// EWFused add_10_ew  n=12288  [DequantizeLinear+Add]  2 ops -> 1 loop, intermediates in registers
+static void op_add_10_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  const float* in1=(const float*)p->a[1];
+  float* out0=(float*)p->a[2];
+  const int k0=part?6144:0, k1=part?12288:6144;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.013962752185761929f*(float)((int)in0[k]-(-1));
+    const float t1=in1[k]+t0;
+    out0[k]=t1;
+  }
+}
+void op_add_10_ew(const int8_t* in0, const float* in1, float* out0) {
+  Ptrs p={{(void*)in0, (void*)in1, (void*)out0}};
+  two_cores_run(op_add_10_ew_half, &p);
+}
+
+// Transpose node_transpose_27 perm=[0, 2, 1]
+static void op_node_transpose_27_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<96;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<96?i2t+16:96);++i2) y[i0*12288+i1*96+i2*1]=x[i0*12288+i1*1+i2*128];
+}
+void op_node_transpose_27(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_27_half, &p);
+}
+
+// LayerNormalization node_layer_norm_4 axis=2 x[1, 128, 96]  outer=128 inner=96 eps=1e-05
+static void op_node_layer_norm_4_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[96] = {0.4924355149269104f,0.6368190050125122f,0.5476604700088501f,0.5632905960083008f,0.6106508374214172f,0.5891020894050598f,0.16520017385482788f,0.5552613735198975f,0.4723118543624878f,0.5956824421882629f,0.6359375715255737f,0.5952832698822021f,0.40204983949661255f,0.42248013615608215f,0.3304592967033386f,0.36018991470336914f,0.7358126044273376f,0.7131217122077942f,0.9701536893844604f,0.4239521920681f,0.5582874417304993f,0.645104706287384f,0.570951521396637f,0.5954067707061768f,0.6687805652618408f,0.4097345471382141f,0.5508894920349121f,0.6157634854316711f,0.3610709309577942f,0.750245213508606f,0.31268706917762756f,0.7318769097328186f,0.5644896626472473f,0.4223715662956238f,0.6267791986465454f,0.4080825746059418f,0.375916063785553f,0.41825705766677856f,0.6449006795883179f,0.4197188913822174f,0.4086642861366272f,0.3423291742801666f,0.4577064514160156f,0.4147074520587921f,0.7015339136123657f,0.529984176158905f,0.5208041667938232f,0.6862329244613647f,0.4795726537704468f,0.5056239366531372f,0.7571632862091064f,0.6042792201042175f,0.4375573992729187f,0.6273417472839355f,0.584796667098999f,0.5647116899490356f,0.7024922370910645f,0.7742189764976501f,0.4260738492012024f,0.46525031328201294f,0.4868062436580658f,0.49227091670036316f,0.5427107810974121f,0.47935864329338074f,0.3382432162761688f,0.5381571650505066f,0.3934210240840912f,0.3987278640270233f,0.43668270111083984f,0.9033607840538025f,0.48929429054260254f,0.5468241572380066f,0.4807220697402954f,0.366351842880249f,0.4992589056491852f,0.4936794340610504f,0.5110493898391724f,0.4074251055717468f,0.6041524410247803f,0.5581902265548706f,0.42550840973854065f,0.4404712915420532f,0.41904526948928833f,0.40147584676742554f,0.3790571391582489f,0.5376680493354797f,0.3848493695259094f,0.5018110871315002f,0.41952428221702576f,0.4570925533771515f,0.563702404499054f,0.6257818341255188f,0.4343494176864624f,0.5163742303848267f,0.4721067547798157f,0.7506108283996582f};
+  static const float bi[96] = {-0.06465309858322144f,0.21655315160751343f,-0.07843491435050964f,0.024770360440015793f,-0.0029904847033321857f,0.03560657426714897f,0.3609949052333832f,0.056795645505189896f,-0.12445059418678284f,-0.013619434088468552f,0.05815539509057999f,0.04485837742686272f,-0.008346319198608398f,0.015398755669593811f,0.05295170471072197f,0.02483447641134262f,0.2139967978000641f,0.0007566465646959841f,1.2005658149719238f,0.007076215464621782f,0.09357898682355881f,0.10673895478248596f,-0.008000090718269348f,0.175607368350029f,-0.15678127110004425f,-0.06388053297996521f,0.011223244480788708f,0.0689694732427597f,-0.061763450503349304f,-0.07022352516651154f,0.09535929560661316f,-0.00707855774089694f,0.22558917105197906f,0.030610857531428337f,0.1521291434764862f,0.016435302793979645f,-0.058104321360588074f,0.004663106054067612f,-0.06504987180233002f,0.1222844049334526f,-0.015507330186665058f,0.02793784998357296f,0.04968881607055664f,0.020388558506965637f,0.05442085489630699f,0.09349837154150009f,0.03778949752449989f,-0.06076608598232269f,-0.04251549392938614f,0.11681202799081802f,-0.023070981726050377f,-0.006090341601520777f,-0.003988460637629032f,-0.05721282586455345f,-0.26921212673187256f,0.039693765342235565f,0.05970443785190582f,0.08175348490476608f,-0.07348687201738358f,-0.0407380536198616f,-0.009407822974026203f,-0.0009672616142779589f,0.09532516449689865f,0.16159559786319733f,0.06859353184700012f,-0.0900973454117775f,-0.07335882633924484f,-0.07373085618019104f,-0.08011741936206818f,0.11565586179494858f,-0.15962927043437958f,0.0844704881310463f,0.1829841583967209f,-0.003375345841050148f,-0.12461260706186295f,-0.007805877365171909f,0.05804963409900665f,-0.059338875114917755f,0.0004980089724995196f,0.09479697048664093f,0.08188485354185104f,0.006003814749419689f,0.015828443691134453f,-0.007523947861045599f,-0.25196680426597595f,0.012477668933570385f,-0.017577411606907845f,-0.0104014677926898f,-0.014634891413152218f,-0.08968029916286469f,-0.05569720268249512f,0.03320632874965668f,-0.048292674124240875f,-0.025343114510178566f,-0.12262468785047531f,0.007336589507758617f};
+  const int OUTER=128, INNER=96;
+  const float EPS=9.999999747378752e-06f, INV_N=0.010416666666666666f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_4(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_4_half, &p);
+}
+
+// Transpose node_transpose_28 perm=[0, 2, 1]
+static void op_node_transpose_28_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_node_transpose_28(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_28_half, &p);
+}
+
+// Mul node_mul_10 (elementwise)
+void op_node_mul_10(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// QuantizeLinear mul_10_QuantizeLinear
+static void op_mul_10_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.046729184687137604f; const int z=-39;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_10_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_10_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_16_quant  K=384 Cin=96 Kw=3 s1 pad=1,1 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_16_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=96,L=128,K_out=384,Kw_=3,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=1,PR=1,X_ZP=-39,W_ZP=0,Y_ZP=43;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[384]={0.003024144778935271f,0.0026434697443903864f,0.004304015803233384f,0.002626148680317659f,0.00234102419070013f,0.003983750321911531f,0.0019317937426599897f,0.0028599620481395277f,0.0022405572693759215f,0.0017963874023670002f,0.0019806240138052753f,0.002768450922363013f,0.002055254871060063f,0.0013722268151367114f,0.0028327158437693035f,0.003119641889710748f,0.003851831392674634f,0.0033513668365613516f,0.002658539333684219f,0.002213381876117537f,0.0023266388192047464f,0.0020048286709503957f,0.0004689671146906977f,0.0004436883442080129f,0.0017790179724223826f,0.0022710402221548065f,0.002903741561064265f,0.0023348527633701224f,0.0016922346830271487f,0.0033057346500888147f,0.002673068209907277f,0.0038073243643595464f,0.0033115246531476867f,0.0024236706051607433f,0.0016615122178168067f,0.0025123791169116123f,0.003054143783379254f,0.0027002150759897264f,0.002558016226856138f,0.0017959237271520515f,0.0033945792813593746f,0.0042260045480342606f,0.0015661657073609884f,0.002610418187313325f,0.0023002256952566334f,0.002139851994084253f,0.0025751629420972606f,0.002321606161984157f,0.0031254944498254784f,0.002153214007445957f,0.00219802325005636f,0.002311514058063039f,0.0021714013129727205f,0.0024434568806198814f,0.003110381707747744f,0.0018060851941050123f,0.002813370074245167f,0.00280366996557916f,0.001735432502217205f,0.0022387836609959427f,0.0036002819410529793f,0.0025575256173532503f,0.0038939172312352117f,0.002546732787521721f,0.0024221179737882637f,0.0018961997915326928f,0.0025295852034326f,0.003029410287419333f,0.001909525602894479f,0.0021243728877673495f,0.0019289521752824325f,0.00357084623972772f,0.002811662208697039f,0.0024200226020330146f,0.0029191184329334006f,0.0018477733898984914f,0.0032989686411121553f,0.002836173858801463f,0.0016176216371563208f,0.0021146582983013755f,0.0038604625286870644f,0.002588138028483842f,0.002770961024229322f,0.002052169157395059f,0.0024182188735891045f,0.0021511458595946465f,0.002564915459192495f,0.002898598849763925f,0.0032525374040974302f,0.00249648035701166f,0.002844371729278876f,0.0024472551944512695f,0.002849911214498316f,0.002346914835318774f,0.004101019025821644f,0.002667753177087328f,0.0034909258358609254f,0.0027571014505807464f,0.0030524593767270727f,0.0020827560823177085f,0.0025140383269718503f,0.0027923543788688165f,0.002834092678230182f,0.0017364529641908913f,0.0035654669121559165f,0.002540727889391336f,0.003397864974871925f,0.002516664854469895f,0.001985516207266183f,0.002215703003544274f,0.002142545278070147f,0.0028059428719420065f,0.0019134083397896755f,0.0027068235338627428f,0.0026972259492605037f,0.0005860611801532069f,0.0023361599451831587f,0.002152750621847008f,0.0024124652173381496f,0.0022371426967436633f,0.002770550059126254f,0.0017115086277834483f,0.002415284773899757f,0.0030584590617694697f,0.0025512612232874536f,0.002457583769835851f,0.0003871391188422286f,0.0004635040880950841f,0.0018861792227634127f,0.002738591223214715f,0.0022466426807541237f,0.0033471135359949954f,0.0031715520822010504f,0.0022514233720552844f,0.0023203629853069756f,0.002210651666091727f,0.0020056991118364217f,0.0030513237923936475f,0.0030100204962632956f,0.0019823418711053804f,0.002615371200134095f,0.0023582133346851564f,0.001521080171087212f,0.0016561197127170331f,0.0025356578717068315f,0.0027843325949190043f,0.0024980019994722095f,0.0022198178676629443f,0.0025476120616957274f,0.001970635737219922f,0.002900656861055259f,0.0017455343082743008f,0.0021924115056450835f,0.001901650219832335f,0.002219299889448119f,0.003380191448127997f,0.001825909554068064f,0.0032283883532241843f,0.002427590268095856f,0.0018891632812126468f,0.002365349328100977f,0.00238535831826361f,0.0025761389480150475f,0.0017628960633949361f,0.002101692624434773f,0.002114872903756889f,0.0017869646010203648f,0.0024904117433614194f,0.0027515909269612403f,0.003336499399235061f,0.0028861792468640847f,0.002812590138358935f,0.0022705562738199038f,0.0030064202797754585f,0.0033841253022470776f,0.0029119510161816514f,0.0020182978422318564f,0.003054589212786244f,0.0025239472487733833f,0.0023032676769057362f,0.0028158793072634775f,0.004171320413502248f,0.0025431146148419247f,0.0026230854118926045f,0.0034940125631819268f,0.0016897730918407298f,0.0024321885013174303f,0.002388853983375684f,0.0020260208872783458f,0.002527650568556987f,0.0025643924126976807f,0.002639316940575802f,0.002135792012197459f,0.00189649215888403f,0.003080913859046557f,0.0027813550528297554f,0.0016530573131399765f,0.0021746683262533133f,0.002682101332926796f,0.0018235929156893164f,0.0021047682015398f,0.0016876435453975582f,0.0018643333431249446f,0.0027658776842088475f,0.0023161907772204352f,0.003199101224906588f,0.00330170116806596f,0.0025108893322109897f,0.0035723154616923887f,0.0032643719826785976f,0.003089167335795844f,0.0024527127183428953f,0.003024674196982071f,0.0022808538602925557f,0.003208222680805906f,0.002155388154753028f,0.00224816157186268f,0.002200057947259747f,0.0026290691680550373f,0.0023953103928490453f,0.0015031606155518416f,0.0029288086946554297f,0.002087406736035164f,0.002977121277201889f,0.003187709179572417f,0.002192710389356406f,0.003017326349462731f,0.0020371221581491758f,0.003351383923905313f,0.0027604714223491054f,0.0022614391621605754f,0.002191551925359033f,0.0020362621434391256f,0.002971729496142114f,0.002484709204334349f,0.0024756117865629757f,0.0021627264449443893f,0.00215835107123431f,0.0004571021626315994f,0.004079170684447181f,0.0030283259651177914f,0.0024757528295546558f,0.0008543653155588735f,0.00043553398853450154f,0.002516268370166794f,0.002965659434411877f,0.0027328524821877264f,0.0019466102075703959f,0.002507823167625942f,0.0022732381179738233f,0.003081087339030164f,0.0031566774044747762f,0.0019558683622214047f,0.002174375524477977f,0.0025554647099019227f,0.003187762758532296f,0.0039021944564964447f,0.0026481073653878717f,0.00212662190081025f,0.003412504774022732f,0.002320589465018462f,0.002992388963839272f,0.0026254084218233376f,0.002266705973916634f,0.0028642512610898025f,0.002924416957641387f,0.0025022234422786382f,0.0019261782332407218f,0.0016667303740849752f,0.0024228004538907164f,0.002763135599927065f,0.0017182046944962661f,0.002628269248664851f,0.0020801702458675716f,0.0030508294178827684f,0.002905180662965002f,0.0021763772054574386f,0.0022552467376706154f,0.003034393130688035f,0.0031992269182503025f,0.0004609237905509345f,0.001944175116247917f,0.0020701845758262123f,0.0024333805607707278f,0.002225233397234666f,0.0025424626892274027f,0.0026701801591618255f,0.0031389233644830306f,0.0030601637415416045f,0.0020141299783853063f,0.0028473504298321224f,0.002031226010826544f,0.0032707597531601144f,0.003131488052931889f,0.002806483005780782f,0.0025933954277199216f,0.0003894223427750518f,0.0027559864289832744f,0.002265443103351497f,0.0022400100399451624f,0.003112747870462379f,0.0032557738628900923f,0.0032349328059613457f,0.0033897322679943644f,0.002279111675248506f,0.0020035623249932666f,0.0022933635337681925f,0.0027768408082479907f,0.003464425103073011f,0.00185524533787355f,0.002201659089312116f,0.002133057747547658f,0.003159953251043349f,0.003614164973597502f,0.002558117882071907f,0.0032945908056660816f,0.0020539767956549606f,0.0029793849158527568f,0.0025917747365875963f,0.0028554139184858397f,0.0031422009487475995f,0.0036271365845920913f,0.0024164439619371284f,0.0022934344896880315f,0.0019110898189069322f,0.0028598305624758257f,0.002837879407421596f,0.0022814595921551825f,0.0030525117972229543f,0.002245537940524629f,0.003126676662334798f,0.001834447723344705f,0.0019032709109646604f,0.002659674049169646f,0.0029048368887737816f,0.0024572139302046895f,0.0022947615101970224f,0.0029360789250869454f,0.002733438954586397f,0.003387772436526808f,0.002192778738732251f,0.0023912142089623327f,0.0027981533600236683f,0.0017627676186992274f,0.002317584264601276f,0.0025101548660366553f,0.0031804096979249677f,0.0021548325264582877f,0.0028035352941394656f,0.00437433369902595f,0.0020487592186187904f,0.002834411545445459f,0.002665288544932916f,0.0021801328009289234f,0.002299697146057832f,0.0032035074427205976f,0.0023249701966245296f,0.0022920239149632296f,0.0020721976966376478f,0.003172939632453905f,0.0013529984849003085f,0.0024789501901874064f,0.0015835638092895413f,0.0027835112439448667f,0.002423237339625726f,0.002417077062511693f,0.002916295545787801f,0.001913967733092407f,0.0033009029863717695f,0.0025418979380286834f,0.002822533234848391f,0.00041432019581460013f,0.002319035385565986f,0.0040069366892029595f,0.00315157292248635f,0.0028132939052373396f,0.0024113994304605663f,0.002658423776900481f,0.002207931737433894f,0.001947792130463716f,0.0028706089115073876f,0.0025914596343803104f,0.003679151328458157f,0.002472781369401393f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_16_quant");
+}
+// EWFused relu_2_ew  n=49152  [DequantizeLinear+Relu]  2 ops -> 1 loop, intermediates in registers
+static void op_relu_2_ew_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* in0=(const int8_t*)p->a[0];
+  float* out0=(float*)p->a[1];
+  const int k0=part?24576:0, k1=part?49152:24576;
+  for(int k=k0;k<k1;++k){
+    const float t0=0.03756693750619888f*(float)((int)in0[k]-(43));
+    const float t1=(t0>0?t0:0.0f);
+    out0[k]=t1;
+  }
+}
+void op_relu_2_ew(const int8_t* in0, float* out0) {
+  Ptrs p={{(void*)in0, (void*)out0}};
+  two_cores_run(op_relu_2_ew_half, &p);
+}
+
+// Mul node_mul_11 (elementwise)
+void op_node_mul_11(const float* a, const float* b, float* y) {
+  for(int i=0;i<49152;++i) y[i]=a[i]*b[i%128];
+}
+
+// QuantizeLinear mul_11_QuantizeLinear
+static void op_mul_11_QuantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  int8_t* y=(int8_t*)p->a[1];
+  const int i0=part?24576:0, i1=part?49152:24576;
+  const float s=0.009322612546384335f; const int z=-128;
+  for(int i=i0;i<i1;++i){ int r=(int)lroundf(x[i]/s)+z;
+    if(r<-128)r=-128; if(r>127)r=127; y[i]=(signed char)r; }
+}
+void op_mul_11_QuantizeLinear(const float* x, int8_t* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_mul_11_QuantizeLinear_half, &p);
+}
+
+// Conv1D node_conv1d_17_quant  K=96 Cin=384 Kw=3 s1 pad=1,1 NCL [esp32p4 conv1d_ncl_s8_*_simd, esp32_p4_conv1d_ncl_simd.h]
+void op_node_conv1d_17_quant(const int8_t* x, const int8_t* w, const int32_t* bias, int8_t* y) {
+  const int BATCH=1,Cin=384,L=128,K_out=96,Kw_=3,Lo=128; (void)Lo;
+  const int stride=1,dil=1,PL=1,PR=1,X_ZP=-128,W_ZP=0,Y_ZP=0;
+  // float per-channel scale -- matches onnxruntime's rounding exactly
+  static const float scale[96]={0.000511999093731329f,0.0007559990696359385f,0.0004229777341184698f,0.000677566695179447f,0.0006972550414354376f,0.0004575833978091224f,0.0005329327041147867f,0.0006169306476545653f,0.0005372734684514776f,0.00030922423512718083f,0.0002917858444464248f,0.0002486485160181273f,0.0006055968916355816f,0.00040447524980363444f,0.0010872061479426393f,0.0005053661789192166f,0.0006330102802177904f,0.0002300334845256227f,0.0013188974803880445f,0.0008878849316273503f,0.00027835078239813333f,0.00040827653690427723f,0.0004501302141373766f,0.0003861486255996269f,0.0005265105991405837f,0.0010625602096578598f,0.0005761991901034124f,0.00035236384825495186f,0.0010443031967477215f,0.0002926559650369132f,0.0005336026356324859f,0.0007372196632786084f,0.00051260781176944f,0.000874774790893376f,0.0006977965357935434f,0.00048137033025760925f,0.0006680590932747962f,0.0006404481090624438f,0.0002893361732045983f,0.0009498603893643113f,0.0008179342672632578f,0.000864723430514024f,0.00044741459152710376f,0.00041776462624045136f,0.00025847288841735193f,0.0005179062150944704f,0.00046175949912069373f,0.00048711385890529423f,0.0007327141535852852f,0.00032026517912174556f,0.0003544209010962588f,0.0002703368799600989f,0.0007170887028110963f,0.0006372008718755723f,0.0005116815410873858f,0.00046061257998497926f,0.0005647287226078232f,0.000438913986352572f,0.000842255243067964f,0.0005971993655147748f,0.0006882637816118057f,0.0010729961405323786f,0.0002794228621889309f,0.0005214528919925219f,0.0012414256676885882f,0.0008648527733202554f,0.000677738768040697f,0.0016416111575275627f,0.0009389154027476351f,0.0004724317626020156f,0.0017737077881911274f,0.00045771072349329615f,0.0006151482115734016f,0.0006920539127924966f,0.0005683678989602356f,0.0006969854880633168f,0.0004065036101128143f,0.000576618422165367f,0.0003366109894650766f,0.0005547881804443766f,0.0007616923760609621f,0.0007417760538466935f,0.0009342753633627891f,0.0008853287851569058f,0.001158871530718815f,0.0003974188216909144f,0.0013125131655781065f,0.0004337146278371511f,0.00036923818574316063f,0.0009847936501434394f,0.0005659089448403681f,0.0003106930293112479f,0.0008029891217773506f,0.0002991807374072782f,0.0003971367127631282f,0.0006831685312940167f};
+  if (conv1d_ncl_s8_fscale_simd_2core(x, w, bias, y, BATCH, Cin, L, K_out, Kw_, stride, PL, PR, dil, /*filter_oiw=*/true, -X_ZP, -W_ZP,
+        scale, Y_ZP, p4_scr_a, sizeof p4_scr_a, p4_scr_b, sizeof p4_scr_b, p4_scr_acc, sizeof p4_scr_acc, -128, 127) != 0)
+    CONV1D_S8_FAIL("node_conv1d_17_quant");
+}
+// DequantizeLinear conv1d_17_DequantizeLinear
+static void op_conv1d_17_DequantizeLinear_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const int8_t* x=(const int8_t*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  const float s=0.05272804573178291f; const int z=0;
+  for(int i=i0;i<i1;++i) y[i]=s*(float)((int)x[i]-z);
+}
+void op_conv1d_17_DequantizeLinear(const int8_t* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_conv1d_17_DequantizeLinear_half, &p);
+}
+
+// Mul node_mul_12 (elementwise)
+void op_node_mul_12(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// Add node_add_11 (elementwise, dequant if q)
+static void op_node_add_11_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* a=(const float*)p->a[0];
+  const float* b=(const float*)p->a[1];
+  float* y=(float*)p->a[2];
+  const int i0=part?6144:0, i1=part?12288:6144;
+  for(int i=i0;i<i1;++i) y[i]=a[i]+b[i];
+}
+void op_node_add_11(const float* a, const float* b, float* y) {
+  Ptrs p={{(void*)a, (void*)b, (void*)y}};
+  two_cores_run(op_node_add_11_half, &p);
+}
+
+// Transpose node_transpose_29 perm=[0, 2, 1]
+static void op_node_transpose_29_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<96;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<96?i2t+16:96);++i2) y[i0*12288+i1*96+i2*1]=x[i0*12288+i1*1+i2*128];
+}
+void op_node_transpose_29(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_29_half, &p);
+}
+
+// LayerNormalization node_layer_norm_5 axis=2 x[1, 128, 96]  outer=128 inner=96 eps=1e-05
+static void op_node_layer_norm_5_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[96] = {0.16250593960285187f,0.1243920847773552f,0.1711069494485855f,0.20093035697937012f,0.2765847444534302f,0.1721014678478241f,0.09799464046955109f,0.18382760882377625f,0.1120365634560585f,0.23046408593654633f,0.2928844690322876f,0.2552092969417572f,0.10705860704183578f,0.12634842097759247f,0.04468962922692299f,0.1280823051929474f,0.25866344571113586f,0.36181706190109253f,0.06268671900033951f,0.07025150954723358f,0.22980715334415436f,0.3023282289505005f,0.18714356422424316f,0.19316112995147705f,0.17372797429561615f,0.024437379091978073f,0.1684705764055252f,0.24070993065834045f,0.04808099940419197f,0.35550153255462646f,0.12311570346355438f,0.230952650308609f,0.09265085309743881f,0.042856551706790924f,0.1464059054851532f,0.10003474354743958f,0.10339152067899704f,0.16120484471321106f,0.2668774724006653f,0.06864310055971146f,0.08605898171663284f,0.04625115171074867f,0.12500561773777008f,0.10201454907655716f,0.3581801652908325f,0.1481110006570816f,0.1337738335132599f,0.24438536167144775f,0.13586314022541046f,0.2046242505311966f,0.31679654121398926f,0.29408130049705505f,0.12351126968860626f,0.23457525670528412f,0.0964103564620018f,0.2144523411989212f,0.3646119236946106f,0.43143150210380554f,0.027645032852888107f,0.07413550466299057f,0.20504598319530487f,0.03514087572693825f,0.2226962149143219f,0.08839306980371475f,0.061550598591566086f,0.052135173231363297f,0.059749092906713486f,0.023955797776579857f,0.08101753890514374f,0.4000170826911926f,0.06287480145692825f,0.1637585461139679f,0.053662996739149094f,0.08751853555440903f,0.12015461176633835f,0.10003712028265f,0.11223118752241135f,0.0467010959982872f,0.21801400184631348f,0.14076250791549683f,0.11759637296199799f,0.08750148117542267f,0.10239963233470917f,0.039654191583395004f,0.023784175515174866f,0.1569419801235199f,0.032850779592990875f,0.151736781001091f,0.10651090741157532f,0.046079229563474655f,0.15459893643856049f,0.2975587844848633f,0.08943376690149307f,0.22230541706085205f,0.15045590698719025f,0.3199387788772583f};
+  static const float bi[96] = {0.03265225514769554f,-0.03587598726153374f,0.012495293281972408f,-0.03107624687254429f,0.0161973237991333f,0.04414854571223259f,0.005656290799379349f,0.03186056390404701f,0.04871740564703941f,0.03731303662061691f,-0.023406226187944412f,0.023279782384634018f,0.023012874647974968f,0.03746238723397255f,-0.015743961557745934f,0.013223698362708092f,-0.06360559165477753f,0.08333133906126022f,-0.3572096526622772f,0.01123218983411789f,-0.01668044552206993f,-0.051316648721694946f,0.018943263217806816f,-0.06651648879051208f,0.0917736068367958f,-0.01624809019267559f,0.02255290187895298f,-0.004971388261765242f,0.012739569880068302f,0.03375023230910301f,-0.013957672752439976f,-0.012550240382552147f,-0.0470435656607151f,0.006820248439908028f,-0.04376545548439026f,0.006143138278275728f,-0.010631567798554897f,0.032151732593774796f,0.06514044106006622f,0.0038335060235112906f,0.007616084069013596f,0.012603523209691048f,0.016176531091332436f,0.004343327134847641f,0.06273440271615982f,-0.03202035650610924f,0.006274765823036432f,0.02672255039215088f,0.01705033890902996f,-0.055808305740356445f,-0.010294790379703045f,-0.005302088800817728f,0.019667550921440125f,0.04898219555616379f,0.05217326059937477f,0.0008555191452614963f,0.06106611341238022f,0.12327048182487488f,0.05500897765159607f,0.02432084269821644f,0.0618293397128582f,0.016010461375117302f,0.005294228438287973f,0.015602472238242626f,0.04929068684577942f,0.016141921281814575f,0.02005549520254135f,-0.0034720636904239655f,-0.001642989693209529f,-0.038838692009449005f,0.025208543986082077f,0.025535905733704567f,0.03674577921628952f,0.010448000393807888f,0.058069534599781036f,0.022064287215471268f,0.0029402950312942266f,0.007553834468126297f,0.019754691049456596f,0.003945813048630953f,-0.018015874549746513f,0.07234548777341843f,0.024786977097392082f,-0.004402099177241325f,0.011927131563425064f,0.012075412087142467f,0.01972607523202896f,0.024096855893731117f,0.0010384288616478443f,-0.002598988590762019f,0.03293554484844208f,-0.09452696889638901f,0.00947756227105856f,0.05454558506608009f,0.03163912519812584f,0.0163421593606472f};
+  const int OUTER=128, INNER=96;
+  const float EPS=9.999999747378752e-06f, INV_N=0.010416666666666666f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_5(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_5_half, &p);
+}
+
+// Transpose node_transpose_30 perm=[0, 2, 1]
+static void op_node_transpose_30_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?48:0;i1t<(part?96:48);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<96?i1t+16:96);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*12288+i1*128+i2*1]=x[i0*12288+i1*1+i2*96];
+}
+void op_node_transpose_30(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_30_half, &p);
+}
+
+// Mul node_mul_13 (elementwise)
+void op_node_mul_13(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// Mul node_mul_15 (elementwise)
+void op_node_mul_15(const float* a, const float* b, float* y) {
+  for(int i=0;i<12288;++i) y[i]=a[i]*b[i%128];
+}
+
+// Conv1D(float) node_conv1d_18  K=256 Cin=96 Kw=1 g=1 s1 pad=0
+void op_node_conv1d_18(const float* x, const float* w, const float* bias, float* y) {
+  conv1d_f32_ncl(x, w, bias, y, 1, 96, 128, 256, 1, 128, 1, 1, 0);
+}
+// Conv1D(float) node_conv1d_19  K=256 Cin=96 Kw=3 g=1 s1 pad=1
+void op_node_conv1d_19(const float* x, const float* w, const float* bias, float* y) {
+  conv1d_f32_ncl(x, w, bias, y, 1, 96, 128, 256, 3, 128, 1, 1, 1);
+}
+// Mul node_mul_14 (elementwise)
+void op_node_mul_14(const float* a, const float* b, float* y) {
+  for(int i=0;i<32768;++i) y[i]=a[i]*b[i%128];
+}
+
+// Relu node_relu_3
+static void op_node_relu_3_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?16384:0, i1=part?32768:16384;
+  for(int i=i0;i<i1;++i) y[i]=(x[i]>0?x[i]:0.0f);
+}
+void op_node_relu_3(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_relu_3_half, &p);
+}
+// Split node_Split_295 axis=1 sizes=[128, 128]
+void op_node_Split_295(const float* x, float* out0, float* out1) {
+  int outer=1, inner=128, off=0;
+  { int sd=128; for(int o=0;o<outer;++o) for(int a=0;a<sd;++a)
+      for(int k=0;k<inner;++k)
+        out0[(o*sd+a)*inner+k]=x[(o*256+(off+a))*inner+k];
+    off+=sd; }
+  { int sd=128; for(int o=0;o<outer;++o) for(int a=0;a<sd;++a)
+      for(int k=0;k<inner;++k)
+        out1[(o*sd+a)*inner+k]=x[(o*256+(off+a))*inner+k];
+    off+=sd; }
+}
+
+// Transpose node_transpose_31 perm=[0, 2, 1]
+static void op_node_transpose_31_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<256;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<256?i2t+16:256);++i2) y[i0*32768+i1*256+i2*1]=x[i0*32768+i1*1+i2*128];
+}
+void op_node_transpose_31(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_31_half, &p);
+}
+
+// LayerNormalization node_layer_norm_6 axis=2 x[1, 128, 256]  outer=128 inner=256 eps=1e-05
+static void op_node_layer_norm_6_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[256] = {0.15644338726997375f,0.3771045506000519f,0.330714613199234f,0.6969574689865112f,0.19805565476417542f,0.1168866828083992f,1.1621237993240356f,0.7724400758743286f,0.13834120333194733f,0.26253020763397217f,0.38124263286590576f,0.73714679479599f,0.2443421185016632f,0.8681519031524658f,1.4168691635131836f,0.542414665222168f,0.7058652639389038f,0.30874326825141907f,0.40671220421791077f,0.2839916944503784f,0.31379836797714233f,0.3578857481479645f,0.7324162721633911f,0.7583205103874207f,0.6925431489944458f,0.3503497540950775f,1.0709501504898071f,0.39582547545433044f,0.30574560165405273f,0.34979012608528137f,0.5380693674087524f,0.993026077747345f,1.1938810348510742f,0.6565867066383362f,0.4423357844352722f,0.6666191816329956f,0.8667181730270386f,0.7722576856613159f,0.4698101580142975f,0.8487535715103149f,0.2591373920440674f,0.6682504415512085f,0.2924190163612366f,0.7474846243858337f,0.2362319529056549f,0.8927763104438782f,0.23029880225658417f,0.9147919416427612f,0.3334936797618866f,0.9397028684616089f,0.9954107403755188f,0.6588367223739624f,0.7419474720954895f,0.36113259196281433f,0.2720871567726135f,1.021329402923584f,0.1266460418701172f,0.21212448179721832f,0.37732499837875366f,0.5204846262931824f,0.229530468583107f,0.3645693063735962f,0.6551722884178162f,0.7718051671981812f,0.7819748520851135f,0.31884920597076416f,0.6952192187309265f,0.8666877746582031f,0.585196316242218f,0.5578570365905762f,0.4435368478298187f,0.8043580651283264f,0.9157500863075256f,0.5593243837356567f,0.6251943707466125f,0.6080184578895569f,0.24919387698173523f,0.6840448379516602f,0.6547012329101562f,0.6656296253204346f,1.0064913034439087f,0.289791464805603f,0.32429754734039307f,0.44776028394699097f,0.3542950451374054f,0.3095617890357971f,0.755180299282074f,0.7670499086380005f,0.7197745442390442f,0.46976080536842346f,0.4842703938484192f,0.5727226138114929f,0.7822729349136353f,0.2071097493171692f,0.73238205909729f,0.6732836961746216f,0.3883097767829895f,0.6951821446418762f,0.5388144850730896f,0.7184945344924927f,1.0216121673583984f,0.6620140671730042f,0.9265891909599304f,0.24749667942523956f,0.7187099456787109f,0.7572435140609741f,0.7116425633430481f,0.9426671862602234f,0.5117631554603577f,0.6095900535583496f,0.5789216756820679f,0.23534780740737915f,0.37288588285446167f,0.7850276827812195f,0.5155697464942932f,0.7982712984085083f,0.7014868855476379f,0.8523229956626892f,0.21306176483631134f,0.6916825175285339f,0.3845626711845398f,0.1705370843410492f,1.1085304021835327f,0.680579423904419f,0.7573243379592896f,0.72636479139328f,0.5047624707221985f,0.4015331268310547f,0.9172295928001404f,0.5884410738945007f,0.5314413905143738f,0.6787975430488586f,0.4936346411705017f,0.7169418931007385f,0.7445165514945984f,0.12040780484676361f,0.4368196725845337f,0.7471995949745178f,0.3158806562423706f,0.6495540738105774f,0.2189210206270218f,0.5786311030387878f,0.3487362265586853f,0.661734938621521f,0.4242710769176483f,0.16491270065307617f,0.42675894498825073f,0.2277289628982544f,0.1493665874004364f,0.630750298500061f,0.24672064185142517f,0.7379628419876099f,0.44306480884552f,0.6622804403305054f,0.38246700167655945f,0.5659133195877075f,0.9686106443405151f,0.18127493560314178f,0.28182315826416016f,0.6311036348342896f,1.2410355806350708f,0.19355171918869019f,0.33456364274024963f,0.3615586459636688f,0.3314599096775055f,1.0547786951065063f,0.2679142653942108f,0.2901194095611572f,0.7737032771110535f,0.27295351028442383f,0.40193870663642883f,0.2590562701225281f,0.6958231925964355f,0.5990173816680908f,0.48817718029022217f,1.287154197692871f,1.3063344955444336f,0.7542800307273865f,1.0341057777404785f,0.7668962478637695f,0.7274985313415527f,0.23505468666553497f,0.7988136410713196f,0.5207199454307556f,0.1879235804080963f,0.8228449821472168f,0.7393665909767151f,0.6228016018867493f,0.443786084651947f,0.7238612174987793f,0.2787875235080719f,0.5793040990829468f,0.7519979476928711f,0.6037560701370239f,0.26744240522384644f,0.7889519929885864f,0.27635055780410767f,1.0214852094650269f,0.35245370864868164f,0.3635225296020508f,0.322173148393631f,0.7165082097053528f,0.16804879903793335f,1.1152594089508057f,0.15430037677288055f,0.7950718998908997f,0.6091049313545227f,0.6377780437469482f,0.7344940304756165f,0.6556286215782166f,0.7833907604217529f,0.7090277075767517f,0.4216355085372925f,0.7891170978546143f,0.8849986791610718f,0.3186039626598358f,0.6523861885070801f,0.7361815571784973f,0.2866445481777191f,0.20264437794685364f,0.4014330804347992f,0.6386039853096008f,0.7621287107467651f,0.698039710521698f,0.4506799280643463f,0.7694950699806213f,0.49137914180755615f,0.39553213119506836f,0.38816478848457336f,0.6556994915008545f,0.5983818173408508f,1.037574291229248f,0.6799009442329407f,0.2452199012041092f,0.39274075627326965f,0.27384933829307556f,1.1062164306640625f,0.8508957028388977f,0.7167508006095886f,0.3555128872394562f,0.5577653050422668f,0.7348018884658813f,1.0730912685394287f,0.48964789509773254f,0.6295635104179382f,0.6571328043937683f,1.1106712818145752f,0.8973987698554993f,0.9529845118522644f,0.7198402285575867f,0.8005527257919312f,0.2448754757642746f,0.6694739460945129f,0.5558789372444153f,0.1340908408164978f,0.5363401174545288f};
+  static const float bi[256] = {0.009705806151032448f,0.06517788767814636f,0.06926552951335907f,0.20281027257442474f,-0.1015167385339737f,-0.03849943354725838f,-0.18298831582069397f,0.2535705268383026f,0.0010468155378475785f,0.06830727308988571f,0.09230241924524307f,0.24884144961833954f,-0.021774670109152794f,0.24517352879047394f,-0.4255655109882355f,0.14295241236686707f,0.1900293529033661f,0.06291605532169342f,0.018677791580557823f,0.03942606970667839f,0.05809006094932556f,0.08568061143159866f,-0.16533510386943817f,0.10087044537067413f,0.20693662762641907f,0.06502190232276917f,-0.45546644926071167f,0.09338368475437164f,0.09261894971132278f,0.030891207978129387f,0.12512533366680145f,-0.22064873576164246f,-0.35540637373924255f,0.19947543740272522f,0.10077381879091263f,0.17084720730781555f,-0.14187125861644745f,0.24957750737667084f,0.07867491245269775f,0.019120927900075912f,0.06434035301208496f,0.005661196541041136f,0.039016980677843094f,0.23624564707279205f,0.04341583698987961f,0.059145309031009674f,-0.04598869010806084f,-0.06953112781047821f,0.09582653641700745f,0.19743379950523376f,-0.32408463954925537f,0.22644084692001343f,0.23752538859844208f,0.10487193614244461f,-0.007032214663922787f,0.03762222081422806f,0.01893901266157627f,0.04087099805474281f,0.042563214898109436f,-0.08150346577167511f,0.019627703353762627f,0.09963821619749069f,0.2052447646856308f,0.26260820031166077f,0.26115697622299194f,0.05553966760635376f,0.23213207721710205f,0.08457794785499573f,0.18679474294185638f,0.05586205795407295f,0.13457368314266205f,0.05340876057744026f,-0.23899367451667786f,0.11676383018493652f,-0.13743111491203308f,0.1363748461008072f,0.018365934491157532f,0.228685662150383f,0.04763400927186012f,0.1981567144393921f,-0.08323347568511963f,0.05753174051642418f,0.02976117469370365f,0.08941057324409485f,0.07750918716192245f,0.04367219656705856f,0.24564288556575775f,0.25919854640960693f,0.23796282708644867f,0.12454390525817871f,0.1254538744688034f,0.12609638273715973f,-0.10509389638900757f,0.030525347217917442f,0.24593746662139893f,0.22692140936851501f,0.1053730845451355f,0.2236606925725937f,0.14324651658535004f,0.23866145312786102f,0.016787908971309662f,0.20438458025455475f,-0.03970983996987343f,0.012991199269890785f,0.24133753776550293f,0.25011661648750305f,0.215595543384552f,0.050647325813770294f,0.09892233461141586f,0.11265464872121811f,0.18059757351875305f,0.06348337978124619f,0.09284533560276031f,0.2594902515411377f,0.1600327342748642f,0.2489725649356842f,0.21032293140888214f,-0.0718783587217331f,0.017957458272576332f,0.232551708817482f,0.08435317873954773f,0.01778322272002697f,-0.01756412349641323f,-0.0802430659532547f,0.25983861088752747f,0.12675374746322632f,0.13583238422870636f,0.0329250767827034f,0.0520511269569397f,0.0028483595233410597f,0.14011266827583313f,0.20420898497104645f,0.15498000383377075f,0.22820009291172028f,0.22716300189495087f,-0.033969711512327194f,0.08982906490564346f,0.2540176510810852f,0.04114563390612602f,-0.061752937734127045f,-0.08490875363349915f,0.11605622619390488f,0.06441303342580795f,0.21984349191188812f,0.11434188485145569f,0.017434105277061462f,0.10955164581537247f,0.04655880481004715f,-0.03438764065504074f,0.19159449636936188f,0.07248390465974808f,-0.06560847908258438f,0.1316070556640625f,0.21569672226905823f,0.1064194068312645f,0.11529415100812912f,0.06229110062122345f,0.041667986661195755f,-0.05502713844180107f,0.18162190914154053f,-0.09775901585817337f,0.04425061121582985f,0.05463232845067978f,0.10593406856060028f,0.09640627354383469f,0.12666891515254974f,-0.008842745795845985f,0.022787421941757202f,0.262267529964447f,-0.03786950558423996f,0.10556114464998245f,0.052455563098192215f,0.22469525039196014f,0.09147445112466812f,0.13867858052253723f,-0.44429993629455566f,-0.565682590007782f,-0.12839016318321228f,-0.19339397549629211f,0.25339898467063904f,0.24225878715515137f,0.03199174255132675f,0.03189393877983093f,0.11620832234621048f,0.04208124428987503f,0.26647669076919556f,0.2096404731273651f,0.18985803425312042f,0.09892117977142334f,0.23472939431667328f,-0.05544106662273407f,0.10930826514959335f,0.15693527460098267f,0.1813865303993225f,0.04283280298113823f,0.2610130310058594f,0.06856739521026611f,0.18613924086093903f,0.08862332999706268f,0.10940492153167725f,0.08444234728813171f,0.23618820309638977f,0.011184575967490673f,-0.37989968061447144f,0.004806444048881531f,0.25064313411712646f,0.18477357923984528f,0.20149829983711243f,0.2392551153898239f,0.21749404072761536f,0.2724556028842926f,0.17786210775375366f,0.05224476009607315f,0.2656627297401428f,-0.07341403514146805f,0.060787592083215714f,0.20770522952079773f,0.23598769307136536f,0.06503167003393173f,0.022413400933146477f,-0.03288337588310242f,0.17252469062805176f,0.2476332187652588f,0.23581194877624512f,0.09577830135822296f,0.24119587242603302f,0.1321810483932495f,0.08193032443523407f,0.11483906954526901f,-0.036893296986818314f,0.15422950685024261f,0.15025730431079865f,0.22642861306667328f,0.05897334963083267f,0.08834639191627502f,0.05572506785392761f,-0.1176590844988823f,0.2198995053768158f,0.23721490800380707f,0.07170462608337402f,0.1471881866455078f,0.2401408851146698f,0.039560046046972275f,0.1240733414888382f,0.20792588591575623f,0.20564483106136322f,-0.2372947484254837f,0.3002009391784668f,0.0986468642950058f,0.2391427755355835f,0.2685142159461975f,-0.013985518366098404f,0.22187790274620056f,0.05116705596446991f,0.019517013803124428f,0.1409793347120285f};
+  const int OUTER=128, INNER=256;
+  const float EPS=9.999999747378752e-06f, INV_N=0.00390625f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_6(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_6_half, &p);
+}
+
+// Transpose node_transpose_32 perm=[0, 2, 1]
+static void op_node_transpose_32_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?128:0;i1t<(part?256:128);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<256?i1t+16:256);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*32768+i1*128+i2*1]=x[i0*32768+i1*1+i2*256];
+}
+void op_node_transpose_32(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_32_half, &p);
+}
+
+// Mul node_mul_16 (elementwise)
+void op_node_mul_16(const float* a, const float* b, float* y) {
+  for(int i=0;i<32768;++i) y[i]=a[i]*b[i%128];
+}
+
+// Conv1D(float) node_conv1d_20  K=256 Cin=256 Kw=3 g=1 s1 pad=1
+void op_node_conv1d_20(const float* x, const float* w, const float* bias, float* y) {
+  conv1d_f32_ncl(x, w, bias, y, 1, 256, 128, 256, 3, 128, 1, 1, 1);
+}
+// Relu node_relu_4
+static void op_node_relu_4_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  const int i0=part?16384:0, i1=part?32768:16384;
+  for(int i=i0;i<i1;++i) y[i]=(x[i]>0?x[i]:0.0f);
+}
+void op_node_relu_4(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_relu_4_half, &p);
+}
+// Transpose node_transpose_33 perm=[0, 2, 1]
+static void op_node_transpose_33_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?64:0;i1t<(part?128:64);i1t+=16) for(int i2t=0;i2t<256;i2t+=16) for(int i1=i1t;i1<(i1t+16<128?i1t+16:128);++i1) for(int i2=i2t;i2<(i2t+16<256?i2t+16:256);++i2) y[i0*32768+i1*256+i2*1]=x[i0*32768+i1*1+i2*128];
+}
+void op_node_transpose_33(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_33_half, &p);
+}
+
+// LayerNormalization node_layer_norm_7 axis=2 x[1, 128, 256]  outer=128 inner=256 eps=1e-05
+static void op_node_layer_norm_7_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  static const float sc[256] = {0.032383888959884644f,0.5994181632995605f,0.5893383622169495f,0.5927705764770508f,0.6011397838592529f,0.116017185151577f,0.6010099649429321f,0.5935963988304138f,0.5932102203369141f,0.5900795459747314f,0.6002277731895447f,0.12578171491622925f,0.5877258777618408f,0.593999981880188f,0.5999748706817627f,0.6037454605102539f,0.6004287600517273f,0.5991696715354919f,0.5873161554336548f,0.606354832649231f,0.5953264832496643f,0.5883454084396362f,0.5965374112129211f,0.5912278294563293f,0.6023703217506409f,0.5865119695663452f,0.5985338687896729f,0.589820384979248f,0.5970883965492249f,-0.0044167316518723965f,0.591801643371582f,0.5908263921737671f,0.5991835594177246f,0.19651132822036743f,0.598400354385376f,0.27646225690841675f,0.603367030620575f,0.6080837845802307f,0.1790122091770172f,0.08590088039636612f,0.5878136157989502f,0.6004847884178162f,0.5970531105995178f,0.6044354438781738f,0.045256197452545166f,0.5948109030723572f,0.14638449251651764f,0.05620936304330826f,0.5895766019821167f,0.11760737746953964f,0.5980558395385742f,0.6001008749008179f,0.5932120680809021f,0.5961511731147766f,-0.01421617716550827f,0.08039560168981552f,0.6045886278152466f,0.6032935976982117f,0.19349367916584015f,0.6019459962844849f,0.5919274091720581f,0.5889476537704468f,0.03438807278871536f,0.592074453830719f,0.5844342112541199f,0.5939895510673523f,0.5944787859916687f,-0.022218942642211914f,0.5981929302215576f,0.5872730612754822f,0.16757236421108246f,0.5982659459114075f,0.6035760045051575f,0.5915887355804443f,0.595841646194458f,0.5999089479446411f,0.5981072783470154f,0.058399807661771774f,0.5888411998748779f,0.5910224318504333f,0.6064072847366333f,0.5993186831474304f,-0.05858614668250084f,0.6044922471046448f,0.03351094201207161f,0.606594443321228f,0.6039533615112305f,0.07459526509046555f,0.591701328754425f,0.12677977979183197f,0.6076379418373108f,-0.01819661073386669f,0.6075801849365234f,0.5992143154144287f,0.6028757095336914f,0.5981034636497498f,0.6097785830497742f,0.6058359742164612f,0.029011862352490425f,0.6061517596244812f,0.602114200592041f,0.5978458523750305f,-0.09283431619405746f,0.6043084859848022f,0.6044227480888367f,0.6032230854034424f,0.5850749015808105f,0.5915215015411377f,0.5989882349967957f,0.5994663238525391f,0.6074554920196533f,-0.023561326786875725f,-0.05910929664969444f,0.6024677157402039f,0.5998693108558655f,0.5932382941246033f,0.6090087294578552f,-0.007604094687849283f,0.5920743346214294f,-0.04302198812365532f,0.5898001194000244f,0.5907403230667114f,0.6045021414756775f,-0.019136175513267517f,0.6010648608207703f,0.604902982711792f,0.09574416279792786f,0.6051936745643616f,0.6009464263916016f,0.6010804176330566f,0.5964105725288391f,0.5924072861671448f,0.057115424424409866f,0.5954979062080383f,0.5988593101501465f,0.6005889773368835f,0.5929375886917114f,0.6025379300117493f,0.07305603474378586f,0.5910041928291321f,0.5976566076278687f,0.5941535234451294f,0.6044860482215881f,0.5854738354682922f,0.5996411442756653f,-0.00834077037870884f,0.5878700017929077f,0.5944549441337585f,0.5935137271881104f,0.6050853133201599f,0.12074750661849976f,0.602684497833252f,0.3554994761943817f,0.5984121561050415f,0.6093018651008606f,0.5968982577323914f,0.5975265502929688f,0.5941120982170105f,0.5990620851516724f,0.601459264755249f,0.5934339165687561f,0.5917596817016602f,0.065998874604702f,0.604945719242096f,0.6001946926116943f,0.6072859168052673f,0.5903276205062866f,0.5884150266647339f,0.5938325524330139f,0.5938073396682739f,0.5997018814086914f,0.07740402966737747f,-0.05440649017691612f,0.588791012763977f,0.5938025712966919f,0.585216760635376f,0.609774112701416f,0.5958842039108276f,0.6025052666664124f,0.5997008085250854f,0.6033350229263306f,0.6070881485939026f,0.6019627451896667f,0.07264608889818192f,0.02934817597270012f,0.5976269245147705f,0.005113247316330671f,0.5883443355560303f,0.5866417288780212f,0.5935240983963013f,0.6019148230552673f,-0.008221418596804142f,0.6003195643424988f,0.6031561493873596f,0.09034150093793869f,0.19835497438907623f,0.5978202819824219f,0.5922058820724487f,0.5872995257377625f,0.5968921184539795f,0.5890624523162842f,0.026007549837231636f,0.6002406477928162f,0.012738224118947983f,0.21016918122768402f,0.5955719947814941f,0.03727933391928673f,0.6036592125892639f,0.5925845503807068f,0.22284017503261566f,0.5947406888008118f,0.08177760243415833f,0.599043071269989f,0.5921531915664673f,-0.011576496995985508f,0.5990386009216309f,0.5897771120071411f,0.5979436635971069f,0.600686252117157f,0.5994554162025452f,0.21023191511631012f,0.5847501158714294f,0.042668748646974564f,0.5951589345932007f,0.6017165780067444f,0.597964346408844f,0.6040216684341431f,0.5890912413597107f,0.23953546583652496f,0.6003759503364563f,0.6011521220207214f,0.5847984552383423f,0.5939573645591736f,0.6066727638244629f,0.14019867777824402f,0.47497376799583435f,0.5982176065444946f,0.5903142690658569f,0.14198052883148193f,0.1071803942322731f,0.6006175875663757f,0.0708150863647461f,0.5939686894416809f,0.23304085433483124f,0.6003654599189758f,0.5992479920387268f,0.6064548492431641f,0.6056675910949707f,0.5933024883270264f,0.5982560515403748f,0.588002622127533f,0.6078066825866699f,0.05000220611691475f,0.5931124687194824f,0.26453110575675964f,0.6000487804412842f};
+  static const float bi[256] = {-0.003823362523689866f,0.07776665687561035f,0.07707862555980682f,0.07647635787725449f,0.07831402868032455f,0.009235666133463383f,0.07850517332553864f,0.07683251798152924f,0.07708384841680527f,0.07691660523414612f,0.07918833941221237f,0.008860250003635883f,0.07655537128448486f,0.07897414267063141f,0.07652237266302109f,0.07649091631174088f,0.07898832112550735f,0.07830354571342468f,0.0768362507224083f,0.07949356734752655f,0.07791122049093246f,0.0769166573882103f,0.07901471108198166f,0.0791582316160202f,0.07987268269062042f,0.077362060546875f,0.0785626769065857f,0.07697687298059464f,0.07825642079114914f,-0.013720352202653885f,0.07851651310920715f,0.07569868117570877f,0.07647378742694855f,0.02527935989201069f,0.07507801800966263f,0.03536468744277954f,0.07875402271747589f,0.08117745071649551f,0.02226182259619236f,0.00019703246653079987f,0.07767130434513092f,0.07891545444726944f,0.07786159217357635f,0.07634895294904709f,0.0009285946725867689f,0.07587487995624542f,0.015452967025339603f,0.0012699570506811142f,0.07722708582878113f,0.009801812469959259f,0.07834859192371368f,0.07710268348455429f,0.07576628774404526f,0.0787522941827774f,-0.009113950654864311f,0.007330514956265688f,0.07858928292989731f,0.0764235183596611f,0.025936570018529892f,0.07988202571868896f,0.07493200898170471f,0.07703500986099243f,-0.015427490696310997f,0.07652018964290619f,0.07596908509731293f,0.07666047662496567f,0.07814523577690125f,6.006862167851068e-05f,0.07788363844156265f,0.07796329259872437f,0.0219301488250494f,0.0778089240193367f,0.07756929099559784f,0.07668890058994293f,0.07742872834205627f,0.07976721227169037f,0.07892906665802002f,0.004272292368113995f,0.07710176706314087f,0.07765790075063705f,0.07780926674604416f,0.0801130160689354f,-0.0058221034705638885f,0.0771256610751152f,-0.003814614610746503f,0.07936851680278778f,0.07959094643592834f,0.005860733333975077f,0.0786987915635109f,0.014695466496050358f,0.07774178683757782f,-0.001398863852955401f,0.07986516505479813f,0.07782347500324249f,0.0774822011590004f,0.07688726484775543f,0.0783676952123642f,0.08040381968021393f,-0.0027124143671244383f,0.07967677712440491f,0.07720131427049637f,0.07947799563407898f,-0.004890439100563526f,0.07924547046422958f,0.07855048030614853f,0.07763373106718063f,0.07620422542095184f,0.076689712703228f,0.08032537996768951f,0.07897616922855377f,0.07977545261383057f,-0.004424802493304014f,0.003131900215521455f,0.08177170902490616f,0.07714218646287918f,0.07658164203166962f,0.07891026884317398f,0.0005977475666441023f,0.07881640642881393f,-0.010050938464701176f,0.07611734420061111f,0.07687127590179443f,0.07591287046670914f,0.0006055007106624544f,0.07874776422977448f,0.07643944025039673f,0.010968459770083427f,0.07857752591371536f,0.07885563373565674f,0.07803118228912354f,0.07795828580856323f,0.07953011244535446f,-0.015554673038423061f,0.07835829257965088f,0.07992509007453918f,0.07888390123844147f,0.07694634050130844f,0.07928469777107239f,0.004720908589661121f,0.07777523249387741f,0.0781886950135231f,0.07820448279380798f,0.07745248079299927f,0.07677404582500458f,0.08023186028003693f,-0.009737484157085419f,0.07763952761888504f,0.07650041580200195f,0.07734837383031845f,0.07852001488208771f,0.01840207539498806f,0.0771101862192154f,0.04288485646247864f,0.07677870243787766f,0.07824517041444778f,0.07911694794893265f,0.07772478461265564f,0.07725074142217636f,0.08064296841621399f,0.07926589250564575f,0.07806160300970078f,0.0772915706038475f,0.008825154975056648f,0.07896538823843002f,0.0786786898970604f,0.07737194746732712f,0.07934139668941498f,0.0765308290719986f,0.07680678367614746f,0.07795530557632446f,0.07898145914077759f,0.003937481436878443f,0.01096509862691164f,0.07816534489393234f,0.07705548405647278f,0.07554814964532852f,0.07874505966901779f,0.07624641060829163f,0.0787290707230568f,0.0771980956196785f,0.07968255132436752f,0.07627548277378082f,0.07789035886526108f,0.008742420934140682f,-0.07390692085027695f,0.07650838047266006f,-0.0011317351600155234f,0.07692580670118332f,0.07821895182132721f,0.07862845063209534f,0.07704173028469086f,0.011322898790240288f,0.08046754449605942f,0.07984746992588043f,0.007634422741830349f,0.02899336628615856f,0.0770290195941925f,0.07661531120538712f,0.07688768208026886f,0.07857366651296616f,0.07651669532060623f,-0.2383945733308792f,0.07929252088069916f,0.005962034221738577f,0.02612106129527092f,0.07573935389518738f,-0.13362476229667664f,0.0781954824924469f,0.0748162493109703f,0.03019540384411812f,0.07733199745416641f,0.00949508510529995f,0.07778739184141159f,0.07636462897062302f,-0.0033255231101065874f,0.07739095389842987f,0.07641424983739853f,0.07799763977527618f,0.07705609500408173f,0.07751574367284775f,0.02047005668282509f,0.07634668052196503f,-0.47860896587371826f,0.07860327512025833f,0.0791299045085907f,0.07946425676345825f,0.07894319295883179f,0.07482784241437912f,0.03129659593105316f,0.07828208804130554f,0.07830242067575455f,0.07638683915138245f,0.07731218636035919f,0.0762881487607956f,0.016363177448511124f,0.06465679407119751f,0.07874132692813873f,0.07628341019153595f,0.012506663799285889f,0.005112269427627325f,0.07653456181287766f,0.007850290276110172f,0.07705198973417282f,0.030794106423854828f,0.07722484320402145f,0.07908061146736145f,0.0759507566690445f,0.07825387269258499f,0.07801271975040436f,0.07911784946918488f,0.07555126398801804f,0.07868889719247818f,-0.012634922750294209f,0.07838170230388641f,0.037110283970832825f,0.07856246829032898f};
+  const int OUTER=128, INNER=256;
+  const float EPS=9.999999747378752e-06f, INV_N=0.00390625f;
+  for(int o=part?OUTER/2:0;o<(part?OUTER:OUTER/2);++o){
+    const float* xp=x+(long)o*INNER; float* yp=y+(long)o*INNER;
+    float m=0.0f; for(int k=0;k<INNER;++k) m+=xp[k];
+    m*=INV_N;
+    float v=0.0f; for(int k=0;k<INNER;++k){ float t=xp[k]-m; v+=t*t; }
+    const float r=1.0f/sqrtf(v*INV_N+EPS);
+    for(int k=0;k<INNER;++k) yp[k]=(xp[k]-m)*r*sc[k]+bi[k];
+  }
+}
+void op_node_layer_norm_7(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_layer_norm_7_half, &p);
+}
+
+// Transpose node_transpose_34 perm=[0, 2, 1]
+static void op_node_transpose_34_half(void* arg, int part) {
+  const Ptrs* p=(const Ptrs*)arg;
+  const float* x=(const float*)p->a[0];
+  float* y=(float*)p->a[1];
+  for(int i0=0;i0<1;++i0) for(int i1t=part?128:0;i1t<(part?256:128);i1t+=16) for(int i2t=0;i2t<128;i2t+=16) for(int i1=i1t;i1<(i1t+16<256?i1t+16:256);++i1) for(int i2=i2t;i2<(i2t+16<128?i2t+16:128);++i2) y[i0*32768+i1*128+i2*1]=x[i0*32768+i1*1+i2*256];
+}
+void op_node_transpose_34(const float* x, float* y) {
+  Ptrs p={{(void*)x, (void*)y}};
+  two_cores_run(op_node_transpose_34_half, &p);
+}
+
+// Mul node_mul_17 (elementwise)
+void op_node_mul_17(const float* a, const float* b, float* y) {
+  for(int i=0;i<32768;++i) y[i]=a[i]*b[i%128];
+}
+
+// Conv1D(float) node_conv1d_21  K=1 Cin=256 Kw=1 g=1 s1 pad=0
+void op_node_conv1d_21(const float* x, const float* w, const float* bias, float* y) {
+  conv1d_f32_ncl(x, w, bias, y, 1, 256, 128, 1, 1, 128, 1, 1, 0);
+}
+// Mul node_mul_18 (elementwise)
+void op_node_mul_18(const float* a, const float* b, float* y) {
+  for(int i=0;i<128;++i) y[i]=a[i]*b[i];
+}
+
+void run_model(void){
+  op_node_embedding((const float*)w_enc_p_emb_weight, (int64_t*)tensor_x_ids, (float*)tensor_embedding);
+  op_Transpose((float*)tensor_x_mask, (float*)tensor_Transpose_out0);
+  op_node_unsqueeze_1((float*)tensor_x_mask, (float*)tensor_unsqueeze_1);
+  op_node_unsqueeze((float*)tensor_x_mask, (float*)tensor_unsqueeze);
+  op_node_mul((float*)tensor_embedding, (float*)tensor_mul);
+  op_node_mul_2((float*)tensor_unsqueeze, (float*)tensor_unsqueeze_1, (float*)tensor_mul_2);
+  op_node_mul_1((float*)tensor_mul, (float*)tensor_Transpose_out0, (float*)tensor_node_mul_1);
+  op_node_eq((float*)tensor_mul_2, (float*)tensor_eq);
+  op_node_mul_3((float*)tensor_node_mul_1, (float*)tensor_Transpose_out0, (float*)tensor_node_mul_3);
+  op_Transpose_token_1((float*)tensor_node_mul_3, (float*)tensor_mul_3);
+  op_mul_3_QuantizeLinear((float*)tensor_mul_3, (int8_t*)tensor_mul_3_quantized);
+  op_node_conv1d_quant((int8_t*)tensor_mul_3_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_0_conv_q_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_0_conv_q_bias_quantized, (int8_t*)tensor_conv1d_quantized);
+  op_node_conv1d_1_quant((int8_t*)tensor_mul_3_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_0_conv_k_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_0_conv_k_bias_quantized, (int8_t*)tensor_conv1d_1_quantized);
+  op_node_conv1d_2_quant((int8_t*)tensor_mul_3_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_0_conv_v_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_0_conv_v_bias_quantized, (int8_t*)tensor_conv1d_2_quantized);
+  op_node_view_1((int8_t*)tensor_conv1d_1_quantized, (int8_t*)tensor_view_1__s8);
+  op_conv1d_1_DequantizeLinear__sunk((int8_t*)tensor_view_1__s8, (float*)tensor_view_1);
+  op_transpose_1_move((int8_t*)tensor_conv1d_quantized, (int8_t*)tensor_transpose_1__s8);
+  op_transpose_3_move((int8_t*)tensor_conv1d_2_quantized, (int8_t*)tensor_transpose_3__s8);
+  op_conv1d_2_DequantizeLinear__sunk((int8_t*)tensor_transpose_3__s8, (float*)tensor_transpose_3);
+  op_div_ew((int8_t*)tensor_transpose_1__s8, (float*)tensor_div);
+  op_node_matmul_1((float*)tensor_div, (const float*)w_transpose_5, (float*)tensor_matmul_1);
+  op_node_matmul((float*)tensor_div, (float*)tensor_view_1, (float*)tensor_matmul);
+  op_node_pad_1((float*)tensor_matmul_1, (float*)tensor_pad_1);
+  op_node_view_3((float*)tensor_pad_1, (float*)tensor_view_3);
+  op_node_pad_2((float*)tensor_view_3, (float*)tensor_pad_2);
+  op_slice_2_move((float*)tensor_pad_2, (float*)tensor_slice_2);
+  op_node_add((float*)tensor_matmul, (float*)tensor_slice_2, (float*)tensor_add);
+  op_node_masked_fill((float*)tensor_eq, (float*)tensor_add, (float*)tensor_masked_fill);
+  op_node_softmax((float*)tensor_masked_fill, (float*)tensor_softmax);
+  op_node_pad_3((float*)tensor_softmax, (float*)tensor_pad_3);
+  op_node_matmul_2((float*)tensor_softmax, (float*)tensor_transpose_3, (float*)tensor_matmul_2);
+  op_node_view_5((float*)tensor_pad_3, (float*)tensor_view_5);
+  op_node_pad_4((float*)tensor_view_5, (float*)tensor_pad_4);
+  op_slice_3_move((float*)tensor_pad_4, (float*)tensor_slice_3);
+  op_node_matmul_3((float*)tensor_slice_3, (const float*)w_unsqueeze_3, (float*)tensor_matmul_3);
+  op_node_add_1((float*)tensor_matmul_2, (float*)tensor_matmul_3, (float*)tensor_add_1);
+  op_node_transpose_6((float*)tensor_add_1, (float*)tensor_transpose_6);
+  op_node_view_7((float*)tensor_transpose_6, (float*)tensor_view_7);
+  op_view_7_QuantizeLinear((float*)tensor_view_7, (int8_t*)tensor_view_7_quantized);
+  op_node_conv1d_3_quant((int8_t*)tensor_view_7_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_0_conv_o_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_0_conv_o_bias_quantized, (int8_t*)tensor_conv1d_3_quantized);
+  op_add_2_ew((int8_t*)tensor_conv1d_3_quantized, (float*)tensor_mul_3, (float*)tensor_add_2);
+  op_node_transpose_7((float*)tensor_add_2, (float*)tensor_transpose_7);
+  op_node_layer_norm((float*)tensor_transpose_7, (float*)tensor_layer_norm);
+  op_node_transpose_8((float*)tensor_layer_norm, (float*)tensor_transpose_8);
+  op_node_mul_4((float*)tensor_transpose_8, (float*)tensor_x_mask, (float*)tensor_mul_4);
+  op_mul_4_QuantizeLinear((float*)tensor_mul_4, (int8_t*)tensor_mul_4_quantized);
+  op_node_conv1d_4_quant((int8_t*)tensor_mul_4_quantized, (const int8_t*)w_enc_p_encoder_ffn_layers_0_conv_1_weight_quantized, (const int32_t*)w_enc_p_encoder_ffn_layers_0_conv_1_bias_quantized, (int8_t*)tensor_conv1d_4_quantized);
+  op_relu_ew((int8_t*)tensor_conv1d_4_quantized, (float*)tensor_relu);
+  op_node_mul_5((float*)tensor_relu, (float*)tensor_x_mask, (float*)tensor_mul_5);
+  op_mul_5_QuantizeLinear((float*)tensor_mul_5, (int8_t*)tensor_mul_5_quantized);
+  op_node_conv1d_5_quant((int8_t*)tensor_mul_5_quantized, (const int8_t*)w_enc_p_encoder_ffn_layers_0_conv_2_weight_quantized, (const int32_t*)w_enc_p_encoder_ffn_layers_0_conv_2_bias_quantized, (int8_t*)tensor_conv1d_5_quantized);
+  op_conv1d_5_DequantizeLinear((int8_t*)tensor_conv1d_5_quantized, (float*)tensor_conv1d_5);
+  op_node_mul_6((float*)tensor_conv1d_5, (float*)tensor_x_mask, (float*)tensor_mul_6);
+  op_node_add_3((float*)tensor_transpose_8, (float*)tensor_mul_6, (float*)tensor_add_3);
+  op_node_transpose_9((float*)tensor_add_3, (float*)tensor_transpose_9);
+  op_node_layer_norm_1((float*)tensor_transpose_9, (float*)tensor_layer_norm_1);
+  op_node_transpose_10((float*)tensor_layer_norm_1, (float*)tensor_transpose_10);
+  op_transpose_10_QuantizeLinear((float*)tensor_transpose_10, (int8_t*)tensor_transpose_10_quantized);
+  op_node_conv1d_6_quant((int8_t*)tensor_transpose_10_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_1_conv_q_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_1_conv_q_bias_quantized, (int8_t*)tensor_conv1d_6_quantized);
+  op_node_conv1d_7_quant((int8_t*)tensor_transpose_10_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_1_conv_k_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_1_conv_k_bias_quantized, (int8_t*)tensor_conv1d_7_quantized);
+  op_node_conv1d_8_quant((int8_t*)tensor_transpose_10_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_1_conv_v_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_1_conv_v_bias_quantized, (int8_t*)tensor_conv1d_8_quantized);
+  op_node_view_9((int8_t*)tensor_conv1d_7_quantized, (int8_t*)tensor_view_9__s8);
+  op_conv1d_7_DequantizeLinear__sunk((int8_t*)tensor_view_9__s8, (float*)tensor_view_9);
+  op_transpose_11_move((int8_t*)tensor_conv1d_6_quantized, (int8_t*)tensor_transpose_11__s8);
+  op_transpose_13_move((int8_t*)tensor_conv1d_8_quantized, (int8_t*)tensor_transpose_13__s8);
+  op_conv1d_8_DequantizeLinear__sunk((int8_t*)tensor_transpose_13__s8, (float*)tensor_transpose_13);
+  op_div_2_ew((int8_t*)tensor_transpose_11__s8, (float*)tensor_div_2);
+  op_node_matmul_5((float*)tensor_div_2, (const float*)w_transpose_15, (float*)tensor_matmul_5);
+  op_node_matmul_4((float*)tensor_div_2, (float*)tensor_view_9, (float*)tensor_matmul_4);
+  op_node_pad_9((float*)tensor_matmul_5, (float*)tensor_pad_9);
+  op_node_view_11((float*)tensor_pad_9, (float*)tensor_view_11);
+  op_node_pad_10((float*)tensor_view_11, (float*)tensor_pad_10);
+  op_slice_5_move((float*)tensor_pad_10, (float*)tensor_slice_5);
+  op_node_add_4((float*)tensor_matmul_4, (float*)tensor_slice_5, (float*)tensor_add_4);
+  op_node_masked_fill_1((float*)tensor_eq, (float*)tensor_add_4, (float*)tensor_masked_fill_1);
+  op_node_softmax_1((float*)tensor_masked_fill_1, (float*)tensor_softmax_1);
+  op_node_pad_11((float*)tensor_softmax_1, (float*)tensor_pad_11);
+  op_node_matmul_6((float*)tensor_softmax_1, (float*)tensor_transpose_13, (float*)tensor_matmul_6);
+  op_node_view_13((float*)tensor_pad_11, (float*)tensor_view_13);
+  op_node_pad_12((float*)tensor_view_13, (float*)tensor_pad_12);
+  op_slice_6_move((float*)tensor_pad_12, (float*)tensor_slice_6);
+  op_node_matmul_7((float*)tensor_slice_6, (const float*)w_unsqueeze_5, (float*)tensor_matmul_7);
+  op_node_add_5((float*)tensor_matmul_6, (float*)tensor_matmul_7, (float*)tensor_add_5);
+  op_node_transpose_16((float*)tensor_add_5, (float*)tensor_transpose_16);
+  op_node_view_15((float*)tensor_transpose_16, (float*)tensor_view_15);
+  op_view_15_QuantizeLinear((float*)tensor_view_15, (int8_t*)tensor_view_15_quantized);
+  op_node_conv1d_9_quant((int8_t*)tensor_view_15_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_1_conv_o_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_1_conv_o_bias_quantized, (int8_t*)tensor_conv1d_9_quantized);
+  op_add_6_ew((int8_t*)tensor_conv1d_9_quantized, (float*)tensor_transpose_10, (float*)tensor_add_6);
+  op_node_transpose_17((float*)tensor_add_6, (float*)tensor_transpose_17);
+  op_node_layer_norm_2((float*)tensor_transpose_17, (float*)tensor_layer_norm_2);
+  op_node_transpose_18((float*)tensor_layer_norm_2, (float*)tensor_transpose_18);
+  op_node_mul_7((float*)tensor_transpose_18, (float*)tensor_x_mask, (float*)tensor_mul_7);
+  op_mul_7_QuantizeLinear((float*)tensor_mul_7, (int8_t*)tensor_mul_7_quantized);
+  op_node_conv1d_10_quant((int8_t*)tensor_mul_7_quantized, (const int8_t*)w_enc_p_encoder_ffn_layers_1_conv_1_weight_quantized, (const int32_t*)w_enc_p_encoder_ffn_layers_1_conv_1_bias_quantized, (int8_t*)tensor_conv1d_10_quantized);
+  op_relu_1_ew((int8_t*)tensor_conv1d_10_quantized, (float*)tensor_relu_1);
+  op_node_mul_8((float*)tensor_relu_1, (float*)tensor_x_mask, (float*)tensor_mul_8);
+  op_mul_8_QuantizeLinear((float*)tensor_mul_8, (int8_t*)tensor_mul_8_quantized);
+  op_node_conv1d_11_quant((int8_t*)tensor_mul_8_quantized, (const int8_t*)w_enc_p_encoder_ffn_layers_1_conv_2_weight_quantized, (const int32_t*)w_enc_p_encoder_ffn_layers_1_conv_2_bias_quantized, (int8_t*)tensor_conv1d_11_quantized);
+  op_conv1d_11_DequantizeLinear((int8_t*)tensor_conv1d_11_quantized, (float*)tensor_conv1d_11);
+  op_node_mul_9((float*)tensor_conv1d_11, (float*)tensor_x_mask, (float*)tensor_mul_9);
+  op_node_add_7((float*)tensor_transpose_18, (float*)tensor_mul_9, (float*)tensor_add_7);
+  op_node_transpose_19((float*)tensor_add_7, (float*)tensor_transpose_19);
+  op_node_layer_norm_3((float*)tensor_transpose_19, (float*)tensor_layer_norm_3);
+  op_node_transpose_20((float*)tensor_layer_norm_3, (float*)tensor_transpose_20);
+  op_transpose_20_QuantizeLinear((float*)tensor_transpose_20, (int8_t*)tensor_transpose_20_quantized);
+  op_node_conv1d_12_quant((int8_t*)tensor_transpose_20_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_2_conv_q_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_2_conv_q_bias_quantized, (int8_t*)tensor_conv1d_12_quantized);
+  op_node_conv1d_13_quant((int8_t*)tensor_transpose_20_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_2_conv_k_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_2_conv_k_bias_quantized, (int8_t*)tensor_conv1d_13_quantized);
+  op_node_conv1d_14_quant((int8_t*)tensor_transpose_20_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_2_conv_v_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_2_conv_v_bias_quantized, (int8_t*)tensor_conv1d_14_quantized);
+  op_node_view_17((int8_t*)tensor_conv1d_13_quantized, (int8_t*)tensor_view_17__s8);
+  op_conv1d_13_DequantizeLinear__sunk((int8_t*)tensor_view_17__s8, (float*)tensor_view_17);
+  op_transpose_21_move((int8_t*)tensor_conv1d_12_quantized, (int8_t*)tensor_transpose_21__s8);
+  op_transpose_23_move((int8_t*)tensor_conv1d_14_quantized, (int8_t*)tensor_transpose_23__s8);
+  op_conv1d_14_DequantizeLinear__sunk((int8_t*)tensor_transpose_23__s8, (float*)tensor_transpose_23);
+  op_div_4_ew((int8_t*)tensor_transpose_21__s8, (float*)tensor_div_4);
+  op_node_matmul_9((float*)tensor_div_4, (const float*)w_transpose_25, (float*)tensor_matmul_9);
+  op_node_matmul_8((float*)tensor_div_4, (float*)tensor_view_17, (float*)tensor_matmul_8);
+  op_node_pad_17((float*)tensor_matmul_9, (float*)tensor_pad_17);
+  op_node_view_19((float*)tensor_pad_17, (float*)tensor_view_19);
+  op_node_pad_18((float*)tensor_view_19, (float*)tensor_pad_18);
+  op_slice_8_move((float*)tensor_pad_18, (float*)tensor_slice_8);
+  op_node_add_8((float*)tensor_matmul_8, (float*)tensor_slice_8, (float*)tensor_add_8);
+  op_node_masked_fill_2((float*)tensor_eq, (float*)tensor_add_8, (float*)tensor_masked_fill_2);
+  op_node_softmax_2((float*)tensor_masked_fill_2, (float*)tensor_softmax_2);
+  op_node_pad_19((float*)tensor_softmax_2, (float*)tensor_pad_19);
+  op_node_matmul_10((float*)tensor_softmax_2, (float*)tensor_transpose_23, (float*)tensor_matmul_10);
+  op_node_view_21((float*)tensor_pad_19, (float*)tensor_view_21);
+  op_node_pad_20((float*)tensor_view_21, (float*)tensor_pad_20);
+  op_slice_9_move((float*)tensor_pad_20, (float*)tensor_slice_9);
+  op_node_matmul_11((float*)tensor_slice_9, (const float*)w_unsqueeze_7, (float*)tensor_matmul_11);
+  op_node_add_9((float*)tensor_matmul_10, (float*)tensor_matmul_11, (float*)tensor_add_9);
+  op_node_transpose_26((float*)tensor_add_9, (float*)tensor_transpose_26);
+  op_node_view_23((float*)tensor_transpose_26, (float*)tensor_view_23);
+  op_view_23_QuantizeLinear((float*)tensor_view_23, (int8_t*)tensor_view_23_quantized);
+  op_node_conv1d_15_quant((int8_t*)tensor_view_23_quantized, (const int8_t*)w_enc_p_encoder_attn_layers_2_conv_o_weight_quantized, (const int32_t*)w_enc_p_encoder_attn_layers_2_conv_o_bias_quantized, (int8_t*)tensor_conv1d_15_quantized);
+  op_add_10_ew((int8_t*)tensor_conv1d_15_quantized, (float*)tensor_transpose_20, (float*)tensor_add_10);
+  op_node_transpose_27((float*)tensor_add_10, (float*)tensor_transpose_27);
+  op_node_layer_norm_4((float*)tensor_transpose_27, (float*)tensor_layer_norm_4);
+  op_node_transpose_28((float*)tensor_layer_norm_4, (float*)tensor_transpose_28);
+  op_node_mul_10((float*)tensor_transpose_28, (float*)tensor_x_mask, (float*)tensor_mul_10);
+  op_mul_10_QuantizeLinear((float*)tensor_mul_10, (int8_t*)tensor_mul_10_quantized);
+  op_node_conv1d_16_quant((int8_t*)tensor_mul_10_quantized, (const int8_t*)w_enc_p_encoder_ffn_layers_2_conv_1_weight_quantized, (const int32_t*)w_enc_p_encoder_ffn_layers_2_conv_1_bias_quantized, (int8_t*)tensor_conv1d_16_quantized);
+  op_relu_2_ew((int8_t*)tensor_conv1d_16_quantized, (float*)tensor_relu_2);
+  op_node_mul_11((float*)tensor_relu_2, (float*)tensor_x_mask, (float*)tensor_mul_11);
+  op_mul_11_QuantizeLinear((float*)tensor_mul_11, (int8_t*)tensor_mul_11_quantized);
+  op_node_conv1d_17_quant((int8_t*)tensor_mul_11_quantized, (const int8_t*)w_enc_p_encoder_ffn_layers_2_conv_2_weight_quantized, (const int32_t*)w_enc_p_encoder_ffn_layers_2_conv_2_bias_quantized, (int8_t*)tensor_conv1d_17_quantized);
+  op_conv1d_17_DequantizeLinear((int8_t*)tensor_conv1d_17_quantized, (float*)tensor_conv1d_17);
+  op_node_mul_12((float*)tensor_conv1d_17, (float*)tensor_x_mask, (float*)tensor_mul_12);
+  op_node_add_11((float*)tensor_transpose_28, (float*)tensor_mul_12, (float*)tensor_add_11);
+  op_node_transpose_29((float*)tensor_add_11, (float*)tensor_transpose_29);
+  op_node_layer_norm_5((float*)tensor_transpose_29, (float*)tensor_layer_norm_5);
+  op_node_transpose_30((float*)tensor_layer_norm_5, (float*)tensor_transpose_30);
+  op_node_mul_13((float*)tensor_transpose_30, (float*)tensor_x_mask, (float*)tensor_mul_13);
+  op_node_mul_15((float*)tensor_mul_13, (float*)tensor_x_mask, (float*)tensor_mul_15);
+  op_node_conv1d_18((float*)tensor_mul_13, (const float*)w_enc_p_proj_weight, (const float*)w_enc_p_proj_bias, (float*)tensor_conv1d_18);
+  op_node_conv1d_19((float*)tensor_mul_15, (const float*)w_dp_conv_1_weight, (const float*)w_dp_conv_1_bias, (float*)tensor_conv1d_19);
+  op_node_mul_14((float*)tensor_conv1d_18, (float*)tensor_x_mask, (float*)tensor_mul_14);
+  op_node_relu_3((float*)tensor_conv1d_19, (float*)tensor_relu_3);
+  op_node_Split_295((float*)tensor_mul_14, (float*)tensor_m_p, (float*)tensor_logs_p);
+  op_node_transpose_31((float*)tensor_relu_3, (float*)tensor_transpose_31);
+  op_node_layer_norm_6((float*)tensor_transpose_31, (float*)tensor_layer_norm_6);
+  op_node_transpose_32((float*)tensor_layer_norm_6, (float*)tensor_transpose_32);
+  op_node_mul_16((float*)tensor_transpose_32, (float*)tensor_x_mask, (float*)tensor_mul_16);
+  op_node_conv1d_20((float*)tensor_mul_16, (const float*)w_dp_conv_2_weight, (const float*)w_dp_conv_2_bias, (float*)tensor_conv1d_20);
+  op_node_relu_4((float*)tensor_conv1d_20, (float*)tensor_relu_4);
+  op_node_transpose_33((float*)tensor_relu_4, (float*)tensor_transpose_33);
+  op_node_layer_norm_7((float*)tensor_transpose_33, (float*)tensor_layer_norm_7);
+  op_node_transpose_34((float*)tensor_layer_norm_7, (float*)tensor_transpose_34);
+  op_node_mul_17((float*)tensor_transpose_34, (float*)tensor_x_mask, (float*)tensor_mul_17);
+  op_node_conv1d_21((float*)tensor_mul_17, (const float*)w_dp_proj_weight, (const float*)w_dp_proj_bias, (float*)tensor_conv1d_21);
+  op_node_mul_18((float*)tensor_conv1d_21, (float*)tensor_x_mask, (float*)tensor_logw);
+}

@@ -1,0 +1,460 @@
+// The toy listening and thinking on the ESP32-P4: waits for the wake word or the talk button, keeps what is said after it, starts working
+// the words out at the first pause, and answers once the child has finished. No PC, no network.
+//
+// Two tasks. "hearing" (core 1, first in line) takes the sound, runs the two small models and decides whose turn it
+// is (turn.c). The main task (core 0, with help from core 1) is the ear. They meet in a queue.
+#include <inttypes.h>
+#include <math.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "begin.h"
+#include "button.h"
+#include "ear_listen.h"
+#include "ear_memory.h"
+#include "ear_tables.h"
+#include "ear_weights.h"  // sizes, and ear_body.h
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "hearing.h"
+#include "near.h"
+#include "room.h"
+#include "sound.h"
+#include "thinking.h"
+#include "turn.h"
+#include "two_cores.h"
+#include "voice.h"
+#include "wake_cut.h"
+
+#define PER_MS (HEARING_RATE / 1000)
+#define BEFORE_SPEECH_MS 1000 // speech is noticed late: where the ear starts. 360 children's sentences: as many right as with all of the silence
+#define BEFORE_PRESS_MS 200   // some start to speak while they press
+#define BEFORE_ANSWER_MS 1000  // that someone speaks is noticed later than the wake word
+#define TOO_QUIET 25         // an answer below this many percent of the wake word's loudness comes from further away
+#define MAX_BLOCK 1024
+#define HEARING_PRIORITY 10
+#define HEARING_STACK 8192
+#define NOT_YET (-1)
+#define LEAVE_FAST (16 * 1024)      // fast memory not to be used up
+#define LISTENING_MOST 50.0         // more of a core than this, and the listening is not healthy
+#define AFTER_SPEECH_MS 300   // the room goes on ringing for a moment after she has spoken
+#define TEST_WAIT_MS 15000  // the self-test has failed if nothing happens for this long
+// The tests play a recording in a room that is as quiet as a real one: up to this much noise in every sample. In perfect
+// digital silence the wake word model is unsure of this computer voice: it heard 76 of 120, and with this 120 of 120.
+#define TEST_ROOM_NOISE 60
+#define LEVEL_EVERY_MS 10000
+#define LOOK_FOR_PC_MS 1000  // this often it looks whether the PC asks for the long test
+#define AHEAD_EVERY_MS 100  // while someone speaks, the work that can be done already is done this often
+
+extern const uint8_t test_raw[] asm("_binary_selftest_raw_start"), test_raw_end[] asm("_binary_selftest_raw_end");
+
+typedef struct {
+    TurnEvent what;
+    int number;        // which try this is about
+    int from, samples; // where in the sound the sentence starts, and the sound so far
+    int64_t quiet_at;  // when the speech stopped
+    bool answer;       // it began without the wake word
+    int loudness;      // of an answer, in percent of the wake word's
+} Message;
+
+static QueueHandle_t messages;
+static int16_t *kept;             // what is being said: written by hearing, read by the ear up to Message.samples
+static int16_t *before;           // the last moments, round and round
+static int before_size, before_at, longest, block;  // in samples
+static TaskHandle_t hearer;
+static atomic_int kept_count;     // samples in kept
+static atomic_int kept_from;      // the first one worth hearing, or NOT_YET: nobody has said anything
+static atomic_int current_try;    // a try with another number is not wanted any more
+static atomic_bool answering;     // the last sentence is not worked out yet
+static atomic_int open_ms;        // the toy has asked something: this long for an answer to begin
+static atomic_bool open_to_all;   // and even a very quiet answer counts
+static atomic_bool speaking;      // she hears herself: nothing counts but the button
+static int trying;                // the ear's: the try it is working on
+static atomic_size_t test_at;     // how far the recording has been played
+static atomic_bool testing;       // the self-test plays a recording instead of the microphone
+
+static bool next_block(int16_t *sound)
+{
+    if (!atomic_load(&testing)) return sound_hear(sound, block) == ESP_OK;
+    vTaskDelay(pdMS_TO_TICKS(block / PER_MS));  // at the speed of speech
+    const size_t bytes = block * sizeof *sound, at = atomic_load(&test_at);
+    memset(sound, 0, bytes);
+    if (at + bytes <= (size_t)(test_raw_end - test_raw)) {
+        memcpy(sound, test_raw + at, bytes);
+        atomic_store(&test_at, at + bytes);
+    }
+    static uint32_t dice;
+    if (at == 0) dice = 1;  // the same in every round: the same sound must give the same words
+    for (int i = 0; i < block; ++i) {
+        dice = dice * 1103515245u + 12345u;
+        const int x = sound[i] + (int)((dice >> 16) % (2 * TEST_ROOM_NOISE + 1)) - TEST_ROOM_NOISE;
+        sound[i] = (int16_t)(x > INT16_MAX ? INT16_MAX : x < INT16_MIN ? INT16_MIN : x);
+    }
+    return true;
+}
+
+static void keep(const int16_t *sound, bool listening)
+{
+    if (listening) {
+        const int count = atomic_load(&kept_count), room = longest - count, n = block < room ? block : room;
+        memcpy(kept + count, sound, n * sizeof *sound);
+        atomic_store(&kept_count, count + n);
+    }
+    // Also while listening: the wake word may come in the middle of an answer, and starts from here.
+    for (int i = 0; i < block; ++i) {
+        before[before_at] = sound[i];
+        before_at = (before_at + 1) % before_size;
+    }
+}
+
+// The silence before a sentence is left out: it takes as long to work through as speech. noticed: the sample at which
+// speech was. After the wake word (pause: its end, else 0) the ear starts there at the earliest; without a real pause
+// (whole) it gets the wake word too, because a cut that close would go through the first word: unless the sound itself
+// shows the gap between the two (begin.c).
+static void sentence_begins(int noticed, int pause, bool whole, int room)
+{
+    const int before = noticed - BEFORE_SPEECH_MS * PER_MS, safe = whole ? 0 : before > pause ? before : pause;
+    const int gap = pause ? begin_after_wake(kept, atomic_load(&kept_count), pause, HEARING_RATE, room) : BEGIN_NONE;
+    atomic_store(&kept_from, gap > safe ? gap : safe);
+}
+
+static void start_keeping(int ms)
+{
+    atomic_store(&kept_from, NOT_YET);
+    const int n = ms * PER_MS;
+    for (int i = 0; i < n; ++i) kept[i] = before[(before_at + before_size - n + i) % before_size];
+    atomic_store(&kept_count, n);
+}
+
+static int level_of(const int16_t *sound)
+{
+    int64_t sum = 0;
+    for (int i = 0; i < block; ++i) sum += (int32_t)sound[i] * sound[i];
+    return (int)sqrtf((float)sum / block);
+}
+
+static void show_level(const int16_t *sound, int work_us, int wake_percent)
+{
+    static int64_t total, busy_us;
+    static int loudest, ms, surest;
+    if (wake_percent > surest) surest = wake_percent;
+    for (int i = 0; i < block; ++i) {
+        const int size = abs(sound[i]);
+        total += size;
+        if (size > loudest) loudest = size;
+    }
+    busy_us += work_us;
+    ms += block / PER_MS;
+    if (ms < LEVEL_EVERY_MS) return;
+    printf("[waiting] sound level: average %d, loudest %d of 32767; closest to the wake word %d%%; listening takes %.1f%% of one core\n",
+           (int)(total / (ms * PER_MS)), loudest, surest, busy_us / (ms * 10.0));
+    total = busy_us = surest = loudest = ms = 0;
+}
+
+static void hearing_task(void *unused)
+{
+    (void)unused;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // the self-test starts it
+    static int16_t sound[MAX_BLOCK];
+    Turn turn = {0};
+    int64_t last_speech = 0;
+    static Near near;
+    near_start(&near, hearing_step_ms());
+    int failures = 0, wake_voice = 1;  // how loud the wake word was: what an answer is measured against
+    int before_turn = 0, wake_end = 0;  // samples kept from before the turn; the wake word ends here
+    int deaf_ms = 0;  // what is left of the time she does not listen
+    bool press = false, pressed = false;  // waiting to be served; and this sentence began with the button
+    for (;;) {
+        if (!next_block(sound)) {
+            if (++failures % 10 == 1) printf("[microphone] no sound is coming in (%d)\n", failures);
+            continue;
+        }
+        if (atomic_load(&speaking)) deaf_ms = AFTER_SPEECH_MS;
+        if (deaf_ms > 0) {
+            deaf_ms -= block / PER_MS;
+            memset(before, 0, before_size * sizeof *before);  // what comes next is not to begin with her own voice
+            if (button_pressed() && !atomic_load(&testing)) {  // the child has heard enough
+                press = true;
+                deaf_ms = 0;
+                if (atomic_exchange(&speaking, false)) {
+                    voice_stop();
+                    atomic_store(&answering, false);  // the words before are long worked out: the ear is free
+                }
+            }
+            continue;
+        }
+        const int64_t t0 = esp_timer_get_time();
+        keep(sound, turn.listening);
+        near_feed(&near, level_of(sound), turn.listening);
+        Heard heard = {0};
+        const int window = atomic_exchange(&open_ms, 0);
+        if (window) turn_open(&turn, window);
+        const bool answered = hearing_feed(sound, block, (!turn.listening || turn.answer) && !atomic_load(&answering), &heard);
+        if (!turn.listening && !atomic_load(&testing)) show_level(sound, (int)(esp_timer_get_time() - t0), heard.wake_percent);
+        if (button_pressed() && !atomic_load(&testing)) press = true;
+        if (!answered) continue;
+
+        // Speech counts only from close by: the TV neither keeps a sentence open nor starts an answer.
+        const bool speech = turn.listening ? near_speech(&near, heard.speech)
+                            : heard.speech && (atomic_load(&open_to_all)
+                                               || near_loudest(&near, NEAR_HOLD_MS) * 100LL >= (int64_t)wake_voice * TOO_QUIET);
+        if (speech) last_speech = t0;
+        const bool answer = turn.answer;
+        const bool idle = !atomic_load(&answering);  // else a press waits until the last answer is worked out
+        if (turn.listening && !turn.answer) press = false;  // already listening: a second squeeze must not lose words
+        const TurnEvent event = press && idle ? turn_press(&turn) : turn_step(&turn, heard.wake, speech, idle, hearing_step_ms());
+        if (turn.listening && event != TURN_WOKEN && event != TURN_PRESSED && event != TURN_ANSWER && atomic_load(&kept_from) == NOT_YET) {
+            if (turn.speech_ms >= TURN_SPEECH_MS) sentence_begins(before_turn + turn.began_ms * PER_MS, wake_end, wake_end && (!turn.broken || turn.began_ms < TURN_WAKE_TAIL_MS), near.room);
+        }
+        if (event == TURN_NONE) continue;
+        if (event == TURN_WOKEN) {
+            start_keeping(hearing_wake_ms());
+            before_turn = wake_end = atomic_load(&kept_count);
+            near_begin(&near, NEAR_WAKE_MS);
+            wake_voice = near.voice > 0 ? near.voice : 1;
+        }
+        if (event == TURN_PRESSED) {
+            start_keeping(BEFORE_PRESS_MS);
+            before_turn = atomic_load(&kept_count);
+            wake_end = 0;
+            near_wait(&near);
+            press = false;
+        }
+        if (event == TURN_ANSWER) {
+            start_keeping(BEFORE_ANSWER_MS);
+            atomic_store(&kept_from, 0);
+            near_begin(&near, BEFORE_ANSWER_MS);
+        }
+        if (event == TURN_PRESSED || event == TURN_WOKEN || event == TURN_ANSWER) pressed = event == TURN_PRESSED;
+        if (event == TURN_ENDED && pressed && near.voice > 0) wake_voice = near.voice;  // no wake word to measure by
+        if (event == TURN_TRY || event == TURN_RESUMED || event == TURN_WOKEN || event == TURN_PRESSED) atomic_fetch_add(&current_try, 1);
+        if (event == TURN_ENDED) atomic_store(&answering, true);
+        const Message m = {event, atomic_load(&current_try), atomic_load(&kept_from), atomic_load(&kept_count), last_speech, answer, (int)(100LL * near.voice / wake_voice)};
+        xQueueSend(messages, &m, portMAX_DELAY);
+    }
+}
+
+static void nothing(void *arg, int part) { (void)arg, (void)part; }
+
+// How much of one core the listening takes: a second of silence, as fast as it goes.
+static double listening_cost(void)
+{
+    static const int16_t quiet[MAX_BLOCK];
+    Heard heard;
+    const int64_t t0 = esp_timer_get_time();
+    for (int at = 0; at < HEARING_RATE; at += block) hearing_feed(quiet, block, true, &heard);
+    return (esp_timer_get_time() - t0) / 1e4;
+}
+
+static int not_wanted(void) { return atomic_load(&current_try) != trying; }
+
+// Follows one conversation turn, from the wake word to the words. Returns how it ended, or TURN_NONE when nothing
+// happened for wait ticks.
+static TurnEvent take_turn(char *text, size_t size, TickType_t wait)
+{
+    int answered = -1, restarts = 0;
+    bool listening = false;
+    int from = NOT_YET;  // where the ear's work ahead started
+    EarTimes times = {0};
+    EarBodyTimes body = {0};
+    int64_t ready = 0;
+    Message m;
+    text[0] = '\0';
+    for (;;) {
+        if (!xQueueReceive(messages, &m, listening ? pdMS_TO_TICKS(AHEAD_EVERY_MS) : wait)) {
+            if (!listening) return TURN_NONE;
+            const int start = atomic_load(&kept_from);
+            if (start != from) ear_listen_new();
+            from = start;
+            const int samples = atomic_load(&kept_count) - from;
+            if (from != NOT_YET && samples > 0) ear_listen_ahead(kept + from, samples);
+            continue;
+        }
+        switch (m.what) {
+        case TURN_WOKEN:
+        case TURN_PRESSED:
+        case TURN_ANSWER:
+            if (m.what == TURN_PRESSED) printf("\n[button] I'm listening...\n");
+            else if (m.what == TURN_WOKEN) printf("\n[%s] I'm listening...\n", hearing_wake_word());
+            else printf("\n[an answer?] I'm listening...\n");
+            ear_listen_new();
+            from = NOT_YET;
+            listening = true;
+            break;
+        case TURN_TRY:
+            trying = m.number;
+            if (not_wanted()) break;
+            if (m.from == NOT_YET) m.from = 0;
+            if (m.from != from) ear_listen_new();
+            from = m.from;
+            ear_body_times(1);
+            if (ear_listen(kept + from, m.samples - from, text, size, 1, &times, not_wanted) == 0) {
+                answered = m.number;
+                ready = esp_timer_get_time();
+                body = ear_body_times(0);
+            }
+            break;
+        case TURN_RESUMED:
+            ++restarts;
+            break;
+        case TURN_SHUT:
+            printf("[no answer] back to waiting for \"%s\"\n", hearing_wake_word());
+            return m.what;
+        case TURN_NOTHING:
+            printf("[nothing said] back to waiting\n");
+            return m.what;
+        case TURN_ENDED: {
+            const int64_t now = esp_timer_get_time();
+            if (answered != m.number) text[0] = '\0';
+            if (!m.answer && m.from <= 0) wake_cut(text, hearing_wake_word());
+            printf("  heard: %s\n", text[0] ? text : "(no words)");
+            if (m.answer) printf("  loudness: %d%% of the wake word's\n", m.loudness);
+            const int asked_ms = thinking_answer(text, m.answer, m.loudness < TOO_QUIET);
+            Spoken spoken = {0};
+            if (thinking_reply() && voice_ready()) {
+                atomic_store(&speaking, true);
+                voice_say(thinking_reply(), thinking_speed(), &spoken);
+                atomic_store(&speaking, false);
+                if (spoken.began_at)
+                    printf("  she speaks: first sound %.2f s after the speech stopped, %.1f s of speech made in %.1f s, the speaker waited %d time%s%s\n",
+                           (spoken.began_at - m.quiet_at) / 1e6, spoken.sound_ms / 1e3, (spoken.text_ms + spoken.voice_ms) / 1e3, spoken.waits,
+                           spoken.waits == 1 ? "" : "s", spoken.stopped ? " (stopped by the button)" : "");
+                else printf("  *** SHE COULD NOT SAY IT ***\n");
+            }
+            static int64_t until;  // when the time for an answer ends: a noise in between does not use it up
+            if (asked_ms > 0) printf("  (she asked something: %.0f s to answer without \"%s\")\n", ((spoken.began_at ? 0 : asked_ms) + TURN_ANSWER_MS) / 1000.0, hearing_wake_word());
+            const double work = (times.features_us + times.front_us + times.body_us + times.words_us) / 1e6;
+            printf("  %.1f s of sound (%.1f s of silence left out), %.2f s of thinking, started early and restarted %d time%s\n",
+                   (double)(m.samples - (m.from > 0 ? m.from : 0)) / HEARING_RATE, (m.from > 0 ? m.from : 0) / (double)HEARING_RATE, work, restarts, restarts == 1 ? "" : "s");
+            printf("  words ready %.2f s after the speech stopped (thinking alone: %.2f s)\n", (now - m.quiet_at) / 1e6,
+                   (ready - m.quiet_at) / 1e6);
+            printf("  ms: features %d, front %d, layers: int8 %d, attention %d, softmax %d, conv %d, rest %d\n",
+                   (int)(times.features_us / 1000), (int)(times.front_us / 1000), (int)(body.dense_us / 1000),
+                   (int)(body.attention_us / 1000), (int)(body.softmax_us / 1000), (int)(body.conv_us / 1000),
+                   (int)(body.other_us / 1000));
+            const int64_t t = esp_timer_get_time();
+            if (asked_ms >= 0) until = asked_ms && !spoken.stopped ? t + ((spoken.began_at ? AFTER_SPEECH_MS : asked_ms) + TURN_ANSWER_MS) * 1000LL : 0;
+            atomic_store(&open_to_all, thinking_worried());
+            if (until > t) atomic_store(&open_ms, (int)((until - t) / 1000) + 1);
+            atomic_store(&answering, false);
+            return m.what;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+static int typed(void)  // a letter from the PC, or 0
+{
+    char c;
+    return read(STDIN_FILENO, &c, 1) == 1 ? c : 0;
+}
+
+// The long test (tools/toy_log.py --hours): the recording again and again, through the whole toy, with the speaker off.
+// Every round must hear the same words, and the memory must not go down. The letter q or the button ends it.
+static void long_test(char *text, size_t size)
+{
+    static char first[1024];
+    int rounds = 0, wrong = 0;
+    const int64_t began = esp_timer_get_time();
+    printf("\n[long test] started\n");
+    voice_silent(true);
+    for (first[0] = 0; typed() != 'q' && !button_pressed();) {
+        vTaskDelay(pdMS_TO_TICKS(2 * AFTER_SPEECH_MS));  // she is still deaf from her own answer: the wake word would be lost
+        atomic_store(&open_ms, 0);
+        atomic_store(&test_at, 0);
+        atomic_store(&testing, true);
+        const TurnEvent how = take_turn(text, size, pdMS_TO_TICKS(TEST_WAIT_MS));
+        const bool heard = how == TURN_ENDED && text[0];
+        if (heard && !first[0]) strlcpy(first, text, sizeof first);  // what the first round heard, not an empty one
+        const bool same = heard && !strcmp(first, text);
+        ++rounds;
+        wrong += !same;
+        printf("[long test] round %d after %.0f min: %s, %d wrong so far; free PSRAM %u KB (never under %u), fast memory %u KB (never under %u)\n",
+               rounds, (esp_timer_get_time() - began) / 6e7, same ? "right" : "WRONG", wrong,
+               (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024),
+               (unsigned)(heap_caps_get_free_size(EAR_FAST_MEMORY) / 1024), (unsigned)(heap_caps_get_minimum_free_size(EAR_FAST_MEMORY) / 1024));
+    }
+    voice_silent(false);
+    atomic_store(&testing, false);
+    printf("[long test] ended: %d rounds, %d wrong\n", rounds, wrong);
+}
+
+void app_main(void)
+{
+    static char text[1024];
+    printf("\nTHE TOY on the ESP32-P4: ear version 12, brain and Jenny's voice, live\n");
+    const int64_t t0 = esp_timer_get_time();
+    const char *wrong = ear_tables_load();
+    if (!wrong) wrong = thinking_init();
+    if (wrong) {
+        printf("could not start: %s\nDONE\n", wrong);
+        return;
+    }
+    printf("the ear's tables and the brain unpacked and checked in %.1f s\n", (esp_timer_get_time() - t0) / 1e6);
+    thinking_check();
+    if (room_init()) {
+        printf("could not start: no memory for the work room\nDONE\n");
+        return;
+    }
+    const char *silent = voice_init();
+    if (silent) printf("[voice] she cannot speak: %s. Her answers are shown.\n", silent);
+    const int ear = ear_listen_init();
+    const int hearing = ear ? 0 : hearing_init();
+    messages = xQueueCreate(16, sizeof(Message));
+    before_size = (hearing_wake_ms() > BEFORE_ANSWER_MS ? hearing_wake_ms() : BEFORE_ANSWER_MS) * PER_MS;
+    longest = before_size + (TURN_LONGEST_MS + 1000) * PER_MS;
+    before = heap_caps_calloc(before_size, sizeof *before, MALLOC_CAP_SPIRAM);
+    kept = heap_caps_malloc(longest * sizeof *kept, MALLOC_CAP_SPIRAM);
+    if (ear || hearing || !messages || !before || !kept) {
+        printf("could not start: ear %d, hearing %d, free PSRAM %u KB\nDONE\n", ear, hearing,
+               (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+        return;
+    }
+    room_print();
+    block = hearing_step_ms() * PER_MS;
+    if (block > MAX_BLOCK) {
+        printf("could not start: the wake word model reads %d samples at a time, over %d\nDONE\n", block, MAX_BLOCK);
+        return;
+    }
+    const esp_err_t microphone = sound_init(), button = button_init();
+    printf("free PSRAM %u KB, free fast memory %u KB, microphone %s, button %s\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+           (unsigned)(heap_caps_get_free_size(EAR_FAST_MEMORY) / 1024), esp_err_to_name(microphone), esp_err_to_name(button));
+
+    if (xTaskCreatePinnedToCore(hearing_task, "hearing", HEARING_STACK, NULL, HEARING_PRIORITY, &hearer, 1) != pdPASS) {
+        printf("could not start the hearing task\nDONE\n");
+        return;
+    }
+    two_cores_run(nothing, NULL);  // starts the second core's helper, which needs fast memory of its own
+    const size_t fast = ear_body_use_fast_memory(LEAVE_FAST);
+    // Fetching ahead is for the ear's tables: kept only if it does not hold up the listening.
+    const double without = listening_cost();
+    ear_memory_fetch_ahead(true);
+    const double with = listening_cost();
+    const bool ahead = with < without * 1.1;
+    ear_memory_fetch_ahead(ahead);
+    printf("listening takes %.1f%% of one core, %.1f%% with fetch ahead (%s); the ear got %u KB of fast memory\n", without, with,
+           ahead ? "on" : "off", (unsigned)(fast / 1024));
+    if ((ahead ? with : without) > LISTENING_MOST) printf("*** TOO SLOW: it will miss words. Please tell Claude. ***\n");
+
+    printf("\nSELF-TEST: a recording says \"%s\"\n", SELFTEST_SAYS);
+    atomic_store(&testing, true);
+    xTaskNotifyGive(hearer);
+    const TurnEvent how = take_turn(text, sizeof text, pdMS_TO_TICKS(TEST_WAIT_MS));
+    printf("SELF-TEST %s\n", how == TURN_ENDED && text[0] ? "DONE" : "FAILED");
+    if (microphone != ESP_OK) {
+        printf("The microphone did not start (%s), so I can't listen live.\nDONE\n", esp_err_to_name(microphone));
+        return;
+    }
+    atomic_store(&testing, false);
+    printf("\nREADY. Press BOOT once or say \"%s\", then ask something. (Ctrl+] to leave.)\n", hearing_wake_word());
+    for (;;) {
+        if (take_turn(text, sizeof text, pdMS_TO_TICKS(LOOK_FOR_PC_MS)) == TURN_NONE && typed() == 'l') long_test(text, sizeof text);
+    }
+}

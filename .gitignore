@@ -1,0 +1,12 @@
+# Built again by idf.py build
+build/
+build_ci/
+sdkconfig.old
+managed_components/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Logs of the board: they hold what people said near it
+logs/

@@ -1,0 +1,12 @@
+# espeak-ng's work arrays (about 60 KB, used only while turning text into phonemes) live in PSRAM,
+# leaving fast internal RAM for the voice maths. Needs CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY.
+# Own scheme: ESP-IDF's extram_bss scheme is only defined when the Wi-Fi component is in the build.
+[scheme:espeak_psram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:espeak_ng_psram]
+archive: libespeak-ng.a
+entries:
+    * (espeak_psram_bss)

@@ -1,0 +1,6 @@
+numpy>=2.0
+onnx>=1.20
+onnxruntime>=1.23
+onnxsim>=0.6
+soundfile>=0.12
+pytest>=8
