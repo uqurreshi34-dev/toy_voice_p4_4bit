@@ -49,6 +49,7 @@
 #define TEST_ROOM_NOISE 60
 #define LEVEL_EVERY_MS 10000
 #define LOOK_FOR_PC_MS 1000  // this often it looks whether the PC asks for the long test
+#define PREPARE_AFTER_MS 1000 // nobody has spoken for this long, and she waits for no answer: time to get her next words ready
 #define AHEAD_EVERY_MS 100  // while someone speaks, the work that can be done already is done this often
 
 extern const uint8_t test_raw[] asm("_binary_selftest_raw_start"), test_raw_end[] asm("_binary_selftest_raw_end");
@@ -75,6 +76,7 @@ static atomic_int open_ms;        // the toy has asked something: this long for 
 static atomic_bool open_to_all;   // and even a very quiet answer counts
 static atomic_bool speaking;      // she hears herself: nothing counts but the button
 static int trying;                // the ear's: the try it is working on
+static int64_t until;             // when the time for an answer ends: a noise in between does not use it up
 static atomic_size_t test_at;     // how far the recording has been played
 static atomic_bool testing;       // the self-test plays a recording instead of the microphone
 
@@ -233,7 +235,10 @@ static void hearing_task(void *unused)
         if (event == TURN_PRESSED || event == TURN_WOKEN || event == TURN_ANSWER) pressed = event == TURN_PRESSED;
         if (event == TURN_ENDED && pressed && near.voice > 0) wake_voice = near.voice;  // no wake word to measure by
         if (event == TURN_TRY || event == TURN_RESUMED || event == TURN_WOKEN || event == TURN_PRESSED) atomic_fetch_add(&current_try, 1);
-        if (event == TURN_ENDED) atomic_store(&answering, true);
+        if (event == TURN_ENDED) {
+            atomic_store(&answering, true);
+            if (!answer) voice_wake_speaker(true);  // she will say something to this; to what came without the wake word perhaps not
+        }
         const Message m = {event, atomic_load(&current_try), atomic_load(&kept_from), atomic_load(&kept_count), last_speech, answer, (int)(100LL * near.voice / wake_voice)};
         xQueueSend(messages, &m, portMAX_DELAY);
     }
@@ -326,7 +331,7 @@ static TurnEvent take_turn(char *text, size_t size, TickType_t wait)
                            spoken.waits == 1 ? "" : "s", spoken.stopped ? " (stopped by the button)" : "");
                 else printf("  *** SHE COULD NOT SAY IT ***\n");
             }
-            static int64_t until;  // when the time for an answer ends: a noise in between does not use it up
+            voice_wake_speaker(false);
             if (asked_ms > 0) printf("  (she asked something: %.0f s to answer without \"%s\")\n", ((spoken.began_at ? 0 : asked_ms) + TURN_ANSWER_MS) / 1000.0, hearing_wake_word());
             const double work = (times.features_us + times.front_us + times.body_us + times.words_us) / 1e6;
             printf("  %.1f s of sound (%.1f s of silence left out), %.2f s of thinking, started early and restarted %d time%s\n",
@@ -347,6 +352,21 @@ static TurnEvent take_turn(char *text, size_t size, TickType_t wait)
         default:
             break;
         }
+    }
+}
+
+static bool somebody_speaks(void) { return uxQueueMessagesWaiting(messages) > 0; }
+
+// While nobody speaks, the beginnings of what she will probably say next are made: a riddle, a joke, a story. One at a time.
+static void prepare(void)
+{
+    static char text[1024];
+    static int places = VOICE_PLACES;  // fewer when this board has no memory for them all
+    if (!voice_ready() || esp_timer_get_time() < until + PREPARE_AFTER_MS * 1000LL) return;
+    for (int i = 0; i < places && !somebody_speaks() && thinking_next(i, text, sizeof text); ++i) {
+        if (voice_prepare(i, text, thinking_speed(), somebody_speaks)) continue;
+        if (!somebody_speaks()) places = i;
+        return;
     }
 }
 
@@ -455,6 +475,8 @@ void app_main(void)
     atomic_store(&testing, false);
     printf("\nREADY. Press BOOT once or say \"%s\", then ask something. (Ctrl+] to leave.)\n", hearing_wake_word());
     for (;;) {
-        if (take_turn(text, sizeof text, pdMS_TO_TICKS(LOOK_FOR_PC_MS)) == TURN_NONE && typed() == 'l') long_test(text, sizeof text);
+        if (take_turn(text, sizeof text, pdMS_TO_TICKS(LOOK_FOR_PC_MS)) != TURN_NONE) continue;
+        if (typed() == 'l') long_test(text, sizeof text);
+        else prepare();
     }
 }

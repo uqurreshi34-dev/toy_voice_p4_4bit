@@ -65,6 +65,7 @@ void thinking_check(void)  // each line: sentence <tab> understood <tab> first c
 
 static const char *reply;
 const char *thinking_reply(void) { return reply; }
+bool thinking_next(int which, char *to, size_t size) { return brain_next(brain, which, to, size); }
 
 double thinking_speed(void)  // voice_speeds is a list such as: slow 0.8, medium 0.9
 {

@@ -1,4 +1,5 @@
 #include "sound.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include "board_p4_nano.h"
 #include "driver/i2c_master.h"
@@ -87,7 +88,22 @@ static esp_err_t sound_open(void)
     return i2s_channel_enable(sound_in);
 }
 
-void sound_amplifier(bool on) { gpio_set_level(BOARD_AMPLIFIER, on); }
+static atomic_bool amplifier_on;
+static atomic_llong amplifier_since;  // esp_timer time
+
+void sound_amplifier(bool on)
+{
+    if (on && !atomic_load(&amplifier_on)) atomic_store(&amplifier_since, esp_timer_get_time());
+    atomic_store(&amplifier_on, on);
+    gpio_set_level(BOARD_AMPLIFIER, on);
+}
+
+int64_t sound_amplifier_wakes_us(void)
+{
+    if (!atomic_load(&amplifier_on)) return 0;
+    const int64_t left = atomic_load(&amplifier_since) + BOARD_AMPLIFIER_WAKES_MS * 1000LL - esp_timer_get_time();
+    return left > 0 ? left : 0;
+}
 
 esp_err_t sound_init(void)
 {

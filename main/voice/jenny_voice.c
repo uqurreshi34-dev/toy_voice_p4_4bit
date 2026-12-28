@@ -194,6 +194,38 @@ static int token_ids(const uint32_t *codes, int n, int16_t *ids, int max_ids)
     return count;
 }
 
+// ---- beginnings made before they are needed ----------------------------------------------------------
+
+// Two chunks: 1.7 s of sound after the silence she starts with. Enough to make the next one meanwhile (1.0 s).
+#define MADE_CHUNKS 2
+#define MADE_BYTES (MADE_CHUNKS * JENNY_CHUNK * JENNY_HOP * sizeof(int16_t))
+#define MADE_LEAVE (640 * 1024)  // PSRAM that must stay free: her work on a long answer needs over half of this
+#define MADE_SCALE 32767.0f      // as the speaker gets it
+
+typedef struct {
+    uint64_t seed;       // of the piece's phonemes (their SHA-256)
+    double speed;
+    int total, chunks;   // the piece's frames, and how many chunks of it are here; 0: nothing
+    int16_t *sound;
+} made_t;
+static made_t s_made[JENNY_PLACES];
+
+static uint64_t seed_of(const char *piece_utf8)  // SHA-256(piece)[:8], little-endian
+{
+    uint8_t digest[32];
+    mbedtls_sha256((const uint8_t *)piece_utf8, strlen(piece_utf8), digest, 0);
+    uint64_t seed = 0;
+    for (int i = 7; i >= 0; --i) seed = (seed << 8) | digest[i];
+    return seed;
+}
+
+static const made_t *find_made(uint64_t seed, double speed)
+{
+    for (int i = 0; i < JENNY_PLACES; ++i)
+        if (s_made[i].chunks && s_made[i].seed == seed && s_made[i].speed == speed) return &s_made[i];
+    return NULL;
+}
+
 // ---- one piece: voices.Jenny._speak_ids -------------------------------------------------------------
 
 typedef struct {
@@ -299,10 +331,34 @@ static void end_piece(out_t *out, int pause)
     }
 }
 
-static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_ids, int lead_in, double speed,
-                             out_t *out, int index)
+// The part of a piece that was made before. Returns how many chunks that is.
+static int emit_made(const made_t *made, out_t *out)
 {
-    jenny_stats_t *st = out->stats;
+    const int most = JENNY_CHUNK * s_hop, all = made->total * s_hop;
+    float *sound = psram(sizeof(float) * most);
+    if (!sound) return 0;
+    if (out->stats) {
+        out->stats->made = made->chunks;
+        out->stats->frames[0] = made->total;
+    }
+    for (int c = 0; c < made->chunks; ++c) {
+        const int left = all - c * most, count = left < most ? left : most;
+        for (int i = 0; i < count; ++i) sound[i] = made->sound[c * most + i] / MADE_SCALE;
+        emit_piece(out, sound, count, left - count);
+    }
+    heap_caps_free(sound);
+    return made->chunks;
+}
+
+// into: make only the beginning, and keep it there (out is NULL then).
+static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_ids, int lead_in, double speed,
+                             out_t *out, int index, made_t *into, bool (*stop)(void))
+{
+    jenny_stats_t *st = out ? out->stats : NULL;
+    const uint64_t seed = seed_of(piece_utf8);
+    const made_t *made = index == 0 && lead_in == JENNY_LEAD_IN && !into ? find_made(seed, speed) : NULL;
+    const int done = made ? emit_made(made, out) : 0;
+    if (made && done * JENNY_CHUNK >= made->total) return ESP_OK;  // all of it was there
     const int C = s_channels;
     esp_err_t err = ESP_ERR_NO_MEM;
     float *m_p = psram(sizeof(float) * C * n_ids), *logs_p = psram(sizeof(float) * C * n_ids);
@@ -342,10 +398,6 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
     for (int t = 0; t < n_ids; ++t) total += frames[t];
 
     // seed = SHA-256(piece)[:8], little-endian; noise = default_rng(seed).standard_normal((C, total))
-    uint8_t digest[32];
-    mbedtls_sha256((const uint8_t *)piece_utf8, strlen(piece_utf8), digest, 0);
-    uint64_t seed = 0;
-    for (int i = 7; i >= 0; --i) seed = (seed << 8) | digest[i];
     jenny_rng_t rng;
     jenny_rng_seed(&rng, seed);
 
@@ -382,7 +434,8 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
     // ctx + chunk repeats of its last frame after; keep each run's middle chunk x hop samples.
     const int chunk = JENNY_CHUNK, ctx = JENNY_CTX;
     int64_t gb_us = 0;
-    for (int start = 0; start < total && !atomic_load(&s_stop); start += chunk) {
+    int runs = 0;
+    for (int start = done * chunk; start < total && !(into ? runs == MADE_CHUNKS || stop() : atomic_load(&s_stop)); start += chunk) {
         for (int c = 0; c < C; ++c) {
             const float *row = &z_p[c * total];
             float *w = &window[c * s_window];
@@ -395,9 +448,18 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
         const int64_t tb = esp_timer_get_time();
         const float *sound = gb_api_run(window);
         gb_us += esp_timer_get_time() - tb;
+        ++runs;
         int count = chunk * s_hop;
         const int left = (total - start) * s_hop;
         if (count > left) count = left;
+        if (into) {
+            int16_t *to = into->sound + (size_t)start * s_hop;
+            for (int i = 0; i < count; ++i) {
+                const float v = sound[ctx * s_hop + i] * MADE_SCALE;
+                to[i] = (int16_t)lrintf(v > MADE_SCALE ? MADE_SCALE : v < -MADE_SCALE ? -MADE_SCALE : v);
+            }
+            continue;
+        }
         emit_piece(out, sound + ctx * s_hop, count, left - count);
     }
 
@@ -405,8 +467,15 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
         st->graph_a_us += t1 - t0;
         st->plan_us += t2 - t1;
         st->graph_b_us += gb_us;
+        ++st->graph_a_runs;
+        st->graph_b_runs += runs;
     }
     err = ESP_OK;
+    if (into) {
+        const int all = (total + chunk - 1) / chunk, wanted = all < MADE_CHUNKS ? all : MADE_CHUNKS;
+        if (runs < wanted) err = ESP_ERR_INVALID_STATE;  // given up
+        else *into = (made_t){seed, speed, total, runs, into->sound};
+    }
 
 done:
     heap_caps_free(m_p);
@@ -460,6 +529,39 @@ int jenny_voice_pieces(const char *phonemes, int *lengths)
     return count;
 }
 
+static int token_limit(void) { return JENNY_ADD_BLANK ? (s_max_tokens - 1) / 2 : s_max_tokens; }
+
+bool jenny_voice_prepare(int place, const char *phonemes, double speed, bool (*stop)(void))
+{
+    if (!s_ready || !phonemes || place < 0 || place >= JENNY_PLACES) return false;
+    made_t *made = &s_made[place];
+    if (!made->sound) {
+        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < MADE_LEAVE + MADE_BYTES) return false;  // this board has no more room
+        made->sound = psram(MADE_BYTES);
+        if (!made->sound) return false;
+    }
+    made->chunks = 0;
+    const int max_codes = (int)strlen(phonemes) + 1;
+    uint32_t *codes = psram(sizeof(uint32_t) * max_codes);
+    char *piece_utf8 = psram((size_t)max_codes * 4 + 1);
+    int16_t *ids = psram(sizeof(int16_t) * s_max_tokens);
+    bool good = codes && piece_utf8 && ids;
+    if (good) {
+        span_t pieces[JENNY_MAX_PIECES];
+        good = split(codes, utf8_decode(phonemes, codes, max_codes), token_limit(), pieces, JENNY_MAX_PIECES) > 0;
+        if (good) {
+            const span_t p = pieces[0];
+            const int n_ids = token_ids(&codes[p.start], p.end - p.start, ids, s_max_tokens);
+            utf8_encode(&codes[p.start], p.end - p.start, piece_utf8);
+            good = n_ids > 1 && speak_piece(piece_utf8, ids, n_ids, JENNY_LEAD_IN, speed, NULL, 0, made, stop) == ESP_OK;
+        }
+    }
+    heap_caps_free(codes);
+    heap_caps_free(piece_utf8);
+    heap_caps_free(ids);
+    return good;
+}
+
 esp_err_t jenny_voice_say(const char *phonemes, double speed, jenny_audio_fn on_audio, void *user,
                           jenny_stats_t *stats)
 {
@@ -492,7 +594,7 @@ esp_err_t jenny_voice_say(const char *phonemes, double speed, jenny_audio_fn on_
         if (n_ids <= 1) continue;
         utf8_encode(&codes[p.start], p.end - p.start, piece_utf8);
         // Only the first piece starts the sentence, so only it waits before speaking.
-        err = speak_piece(piece_utf8, ids, n_ids, index == 0 ? JENNY_LEAD_IN : 0, speed, &out, spoken);
+        err = speak_piece(piece_utf8, ids, n_ids, index == 0 ? JENNY_LEAD_IN : 0, speed, &out, spoken, NULL, NULL);
         end_piece(&out, index + 1 < n_pieces ? (int)(PAUSE[mark_before(codes, p.end)] * JENNY_SAMPLE_RATE / speed) : -1);
         ++spoken;
     }

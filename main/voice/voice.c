@@ -5,6 +5,7 @@
 #include <string.h>
 #include "diskio_impl.h"
 #include "esp_heap_caps.h"
+#include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "ff.h"
@@ -179,10 +180,10 @@ static int piece_ms = 600, chunk_ms = 600, join_ms = 300;
 
 static int hold_back_ms(const Speech *s, int left_out)       // left_out: samples of silence taken off the beginning
 {
-    if (s->pieces < 2) return 0;
+    if (s->pieces < 2 && !s->made->made) return 0;
     const head_start_t how = {.piece_ms = piece_ms, .chunk_ms = chunk_ms, .spare_ms = HEAD_SPARE_MS,
         .chunk_sound_ms = JENNY_CHUNK * JENNY_HOP * 1000 / JENNY_SAMPLE_RATE, .gap_ms = -join_ms,
-        .left_out_ms = left_out * 1000 / JENNY_SAMPLE_RATE};
+        .left_out_ms = left_out * 1000 / JENNY_SAMPLE_RATE, .made = s->made->made};
     const int most = head_start_ms(&how, (int)(s->made->frames[0] * 1000LL * JENNY_HOP / JENNY_SAMPLE_RATE), s->letters, s->pieces);
     return most > HEAD_START_MOST_MS ? HEAD_START_MOST_MS : most;
 }
@@ -205,11 +206,9 @@ static void to_speaker(const float *samples, int count, void *user)
 
 static void measure(const jenny_stats_t *made)
 {
-    int chunks = 0;
-    for (int i = 0; i < made->pieces && i < JENNY_MAX_PIECES; ++i) chunks += (made->frames[i] + JENNY_CHUNK - 1) / JENNY_CHUNK;
-    if (!chunks || jenny_voice_stopped()) return;
-    piece_ms = (int)((made->graph_a_us + made->plan_us) / made->pieces / 1000);
-    chunk_ms = (int)(made->graph_b_us / chunks / 1000);
+    if (jenny_voice_stopped()) return;
+    if (made->graph_a_runs) piece_ms = (int)((made->graph_a_us + made->plan_us) / made->graph_a_runs / 1000);
+    if (made->graph_b_runs) chunk_ms = (int)(made->graph_b_us / made->graph_b_runs / 1000);
     if (made->pieces > 1) join_ms += ((int)(made->left_out * 1000LL / JENNY_SAMPLE_RATE / (made->pieces - 1)) - join_ms) / JOIN_MEMORY;
 }
 
@@ -248,6 +247,23 @@ bool voice_say(const char *text, double speed, Spoken *how)
     return said;
 }
 
+_Static_assert(VOICE_PLACES == JENNY_PLACES, "voice.h and jenny_voice.h differ");
+
+bool voice_prepare(int place, const char *text, double speed, bool (*stop)(void))
+{
+    static uint32_t there[VOICE_PLACES];  // what lies in each place: its text and speed
+    if (!ready || !text || !text[0] || place < 0 || place >= VOICE_PLACES) return false;
+    const uint32_t what = esp_rom_crc32_le(esp_rom_crc32_le(1, (const uint8_t *)&speed, sizeof speed), (const uint8_t *)text, strlen(text)) | 1;
+    if (there[place] == what) return true;
+    there[place] = 0;
+    char *phonemes = heap_caps_malloc(strlen(text) * ROOM_FOR_PHONEMES + SPARE, MALLOC_CAP_SPIRAM);
+    if (!phonemes) return false;
+    if (ask_text_task(text, phonemes) > 0 && jenny_voice_prepare(place, phonemes, speed, stop)) there[place] = what;
+    heap_caps_free(phonemes);
+    return there[place] == what;
+}
+
+void voice_wake_speaker(bool on) { sound_amplifier(on && ready && !silent); }
 void voice_silent(bool on) { silent = on; }
 
 void voice_stop(void)

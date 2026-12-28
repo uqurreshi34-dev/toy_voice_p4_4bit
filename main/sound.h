@@ -12,3 +12,4 @@ esp_err_t sound_init(void);
 esp_err_t sound_hear(int16_t *sound, size_t count);        // waits until count samples are there
 esp_err_t sound_say(const int16_t *sound, size_t count);   // waits until there is room for them
 void sound_amplifier(bool on);                             // off while she is silent: no hiss for the microphone
+int64_t sound_amplifier_wakes_us(void);                    // how much longer it swallows what is played: 0 when it is awake, or off

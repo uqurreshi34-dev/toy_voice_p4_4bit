@@ -7,6 +7,7 @@ typedef struct {
     int chunk_sound_ms, gap_ms;       // sound in a whole chunk, and the pause between two pieces
     int left_out_ms;                  // silence taken off the very beginning: sound that is not there to cover anything
     int spare_ms;
+    int made;                         // chunks of the first piece that were made before: there at once
 } head_start_t;
 
 // ms to hold back from the moment her first chunk is ready. first_sound_ms: how much sound the first piece makes (known);
