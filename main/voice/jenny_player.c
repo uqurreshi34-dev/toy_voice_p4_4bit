@@ -38,11 +38,13 @@ static void player_task(void *unused)
         if (atomic_load(&s_stop)) break;
         const int played = atomic_load(&s_played);
         const int written = atomic_load(&s_written);
-        if (played == 0 && written > 0 && s_head_start_us > 0 && !atomic_load(&s_done)) {
-            // Her first audio is ready: hold it for the head start before the speaker begins.
+        if (played == 0 && written > 0) {
+            // Her first audio is ready: hold it for the head start before the speaker begins, and in any case until the
+            // amplifier is awake, or her first letter is lost.
             const int64_t now = esp_timer_get_time();
             if (!s_first_ready_us) s_first_ready_us = now;
-            const int64_t left = s_first_ready_us + s_head_start_us - now;
+            const int64_t start = atomic_load(&s_done) ? 0 : s_first_ready_us + s_head_start_us - now, awake = sound_amplifier_wakes_us();
+            const int64_t left = start > awake ? start : awake;
             if (left > 0) {
                 vTaskDelay(pdMS_TO_TICKS(left / 1000 > 10 ? 10 : (left / 1000 > 0 ? left / 1000 : 1)));
                 continue;

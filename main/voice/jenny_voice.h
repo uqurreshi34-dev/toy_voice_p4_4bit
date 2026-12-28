@@ -16,6 +16,8 @@ typedef void (*jenny_audio_fn)(const float *samples, int count, void *user);
 typedef struct {
     int pieces;
     int64_t graph_a_us, plan_us, graph_b_us, first_audio_us;  // first_audio_us: from the start of the call
+    int graph_a_runs, graph_b_runs;  // how often each half worked
+    int made;                // chunks of the first piece that jenny_voice_prepare had made
     int samples;
     int left_out;            // samples of silence taken off where two pieces meet, less the pauses put there
     // Per piece, for checking against the PC (tools/make_speak_vector.py):
@@ -32,6 +34,12 @@ esp_err_t jenny_voice_init(void);
 void jenny_voice_stop(void);
 void jenny_voice_go(void);
 bool jenny_voice_stopped(void);
+
+// Makes the beginning of what she will probably say soon, while nobody waits for it: jenny_voice_say() then starts with it
+// at once and works out the rest while it sounds. place: 0 to JENNY_PLACES - 1; what lay there goes. stop: asked after
+// each step (0.6 s at most); true: give up, somebody speaks. True when it lies there. Not while she speaks or the ear works.
+#define JENNY_PLACES 6
+bool jenny_voice_prepare(int place, const char *phonemes, double speed, bool (*stop)(void));
 
 // How many pieces jenny_voice_say() will cut these phonemes into (each piece costs one graph_a pass), and how many
 // phonemes each has (lengths: room for JENNY_MAX_PIECES).

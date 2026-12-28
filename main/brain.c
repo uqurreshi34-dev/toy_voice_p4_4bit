@@ -249,14 +249,16 @@ static int think(brain_t *b) {
 static void put(brain_t *b, const char *s, int n) { size_t l = strlen(b->out); if (n < 0) n = strlen(s); if (n > (int)(sizeof b->out - 1 - l)) n = sizeof b->out - 1 - l; memcpy(b->out + l, s, n); b->out[l + n] = 0; }
 static int lines(const brain_t *b, int set) { uint32_t n = AT(set_t, S_SET)[set].count; return n > 32 ? 32 : (int)n; }
 static const char *line(const brain_t *b, int set, int i) { return str(b, AT(uint32_t, S_LINE)[AT(set_t, S_SET)[set].first + i]); }
-static void say_one(brain_t *b, int set, uint32_t of, const char *x, const char *y) {     /* one of these lines (a bit each), not used since the others were */
-    if (!(of & ~b->used[set])) b->used[set] &= ~of;
-    of &= ~b->used[set];
+static int choose(brain_t *b, uint32_t of, uint32_t *used, int next) {    /* one of these (a bit each), not used since the others were; next: the one already chosen + 1 */
+    if (!(of & ~*used)) *used &= ~of;
+    of &= ~*used;
+    if (next && of >> (next - 1) & 1) return next - 1;
     int left = 0, i = 0;
     for (uint32_t m = of; m; m &= m - 1) left++;
     int k = rnd(b, left);
-    for (;; i++) if (of >> i & 1 && !k--) break;
-    b->used[set] |= 1u << i;
+    for (;; i++) if (of >> i & 1 && !k--) return i;
+}
+static void fill(brain_t *b, int set, int i, const char *x, const char *y) {
     b->out[0] = 0;
     for (const char *s = line(b, set, i); *s;) {
         size_t l = strcspn(s, "{"); put(b, s, l); s += l;
@@ -264,6 +266,12 @@ static void say_one(brain_t *b, int set, uint32_t of, const char *x, const char 
         if (v) { size_t at = strlen(b->out); put(b, v, -1); if ((!at || (at > 1 && strchr(".!?", b->out[at - 2]))) && b->out[at] >= 'a' && b->out[at] <= 'z') b->out[at] -= 32; s += 3; }   /* a capital at the start of a sentence */
         else if (*s) put(b, s++, 1);
     }
+}
+static void say_one(brain_t *b, int set, uint32_t of, const char *x, const char *y) {     /* one of these lines (a bit each) */
+    const int i = choose(b, of, &b->used[set], b->next[set]);
+    b->used[set] |= 1u << i;
+    if (b->next[set] == i + 1) b->next[set] = 0;
+    fill(b, set, i, x, y);
 }
 static uint32_t all_lines(const brain_t *b, int set) { return ~0u >> (32 - lines(b, set)); }
 static void say2(brain_t *b, int set, const char *x, const char *y) { say_one(b, set, all_lines(b, set), x, y); }
@@ -541,14 +549,10 @@ static int sounds_right(const brain_t *b, const riddle_t *r) {
     }
     return best >= (int)r->first && best < (int)(r->first + r->count) ? best - (int)r->first : -1;
 }
+static int choose_riddle(brain_t *b) { const int n = N(riddle_t, S_RIDDLE); return choose(b, ~0u >> (n < 32 ? 32 - n : 0), &b->riddles_used, b->next_riddle); }
 static void riddle(brain_t *b) {
-    int n = N(riddle_t, S_RIDDLE), left = 0, i = 0;
-    if (n > 32) n = 32;
-    for (int k = 0; k < n; k++) left += !(b->riddles_used >> k & 1);
-    if (!left) b->riddles_used = 0, left = n;
-    int k = rnd(b, left);
-    for (;; i++) if (!(b->riddles_used >> i & 1) && !k--) break;
-    b->riddles_used |= 1u << i; b->riddle = i; own(b, L_RIDDLE, str(b, AT(riddle_t, S_RIDDLE)[i].ask));
+    const int i = choose_riddle(b);
+    b->riddles_used |= 1u << i; b->next_riddle = 0; b->riddle = i; own(b, L_RIDDLE, str(b, AT(riddle_t, S_RIDDLE)[i].ask));
 }
 
 /* ---- facts: a checked answer when the question is really the same one, never a guess ------------------------------- */
@@ -636,6 +640,26 @@ static void say_about(brain_t *b, int intent) {                           /* 'a 
     say(b, intent, NULL);
     size_t l = strlen(none), z = strlen(b->out);
     if (l + 1 + z < sizeof b->out) { memmove(b->out + l + 1, b->out, z + 1); memcpy(b->out, none, l); b->out[l] = ' '; }
+}
+int brain_next(brain_t *b, int which, char *to, size_t size) {
+    const char *asked = brain_info(b, "about"); int found = -1;
+    for (int k = 0; k < N(route_t, S_ROUTE) && N(riddle_t, S_RIDDLE); k++) if (AT(route_t, S_ROUTE)[k].what == DO_RIDDLE) found = k;
+    if (found >= 0 && which-- > 0) found = -1;                             /* a riddle first, then what the pack says children ask her to tell */
+    for (; found < 0 && asked && *asked; asked += strcspn(asked, " "), asked += strspn(asked, " ")) {
+        const size_t l = strcspn(asked, " ");
+        for (int k = 0; k < N(route_t, S_ROUTE) && found < 0; k++) { const char *name = str(b, AT(route_t, S_ROUTE)[k].name); if (strlen(name) == l && !memcmp(name, asked, l) && lines(b, k) && which-- == 0) found = k; }
+    }
+    if (found < 0 || !size) return 0;
+    char kept[BRAIN_REPLY]; memcpy(kept, b->out, sizeof kept);
+    const int is_riddle = AT(route_t, S_ROUTE)[found].what == DO_RIDDLE, set = is_riddle ? (int)AT(model_t, S_MODEL)->intents + L_RIDDLE : found;
+    if (is_riddle) b->next_riddle = choose_riddle(b) + 1;
+    const int i = choose(b, all_lines(b, set), &b->used[set], b->next[set]);
+    b->next[set] = i + 1;
+    fill(b, set, i, is_riddle ? str(b, AT(riddle_t, S_RIDDLE)[b->next_riddle - 1].ask) : NULL, NULL);
+    const int whole = strlen(b->out) < size;
+    if (whole) strcpy(to, b->out);
+    memcpy(b->out, kept, sizeof kept);
+    return whole;
 }
 /* ---- 3. the router ------------------------------------------------------------------------------------------------- */
 static void act(brain_t *b, int intent, brain_result_t *r) {

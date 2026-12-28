@@ -18,5 +18,11 @@ typedef struct {
 // Says text and returns when the last of it has been heard, or soon after voice_stop. speed: 1 is her own pace, 0.9 a
 // tenth slower. False: nothing was said.
 bool voice_say(const char *text, double speed, Spoken *how);
+// Gets the beginning of text ready, for when it is wanted: voice_say then starts about a second sooner. Takes up to 2 s, and
+// gives up when stop says so (asked every 0.6 s at most). place: 0 to VOICE_PLACES - 1, each holds one. True: it is ready, now
+// or already before. Only while nobody speaks and the ear is not at work: they share their room.
+#define VOICE_PLACES 6
+bool voice_prepare(int place, const char *text, double speed, bool (*stop)(void));
+void voice_wake_speaker(bool on);  // on: she is about to speak, so the speaker may wake up already; off: she will not after all
 void voice_silent(bool silent);  // all the work, but the speaker stays off: for tests that run all night
 void voice_stop(void);  // from another task: silent at once

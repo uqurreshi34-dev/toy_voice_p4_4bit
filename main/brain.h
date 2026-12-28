@@ -41,6 +41,7 @@ typedef struct {
     struct { const uint8_t *at; uint32_t len; } sec[20];
     brain_host_t host;
     uint32_t seed, used[BRAIN_MAX_SETS], riddles_used;
+    uint8_t next[BRAIN_MAX_SETS], next_riddle;                           /* already chosen for the next time (brain_next): which one + 1, 0 = not yet */
     int open, worried;          /* listening without the wake word; the last question was 'are you okay?' */
     int ask, riddle, unsure;    /* the intent just offered, the riddle being played, how often it was unsure in a row */
     const char *w[BRAIN_MAX_WORDS]; int nw;
@@ -55,6 +56,9 @@ brain_result_t brain_hear(brain_t *b, const char *said);
 /* The same, for speech without the wake word after she asked something. BRAIN_QUIET, and nothing changed, when it does
    not fit as an answer: it was the television, or someone else. */
 brain_result_t brain_hear_answer(brain_t *b, const char *said);
+/* What she will say when she is next asked for a riddle, a joke, a story ...: chosen now, so that the toy can get it ready.
+   Nothing is said and the talk does not change. which: 0, 1, 2 ...; 0 is returned when there are no more. */
+int brain_next(brain_t *b, int which, char *to, size_t size);
 void brain_forget(brain_t *b);                                          /* what was being asked: a new talk begins */
 const char *brain_info(const brain_t *b, const char *key);              /* a line of pack.txt, or NULL */
 #endif

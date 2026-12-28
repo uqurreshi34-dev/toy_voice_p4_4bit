@@ -13,6 +13,7 @@
 #define BOARD_I2S_DIN GPIO_NUM_11  // microphone, sound chip to P4
 #define BOARD_I2S_DOUT GPIO_NUM_9  // speaker, P4 to sound chip
 #define BOARD_AMPLIFIER GPIO_NUM_53  // the speaker's amplifier: on when high
+#define BOARD_AMPLIFIER_WAKES_MS 250  // from then until it plays: 120 to 240 ms in the data sheets of the NS4150 family
 
 // The talk button: the board's BOOT button, which joins the pin to ground. The chip itself looks at it only while it
 // starts. It shares its pin with the network socket, which must stay empty. A toy gives its button a pin of its own.
