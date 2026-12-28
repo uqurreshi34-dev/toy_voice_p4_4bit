@@ -171,7 +171,10 @@ typedef struct {
 } Speech;
 
 // How long she takes before a piece's first sound and for each chunk, and the silence taken off where two pieces meet.
-// This is what the P4 needed on the bench; from her first answer on it is what was measured.
+// This is what the P4 needed on the bench; from her first answer on it is what was measured. How long the work takes
+// hardly changes, so the last answer tells it. The silence differs from one sentence to the next: there it is a running
+// average, as phones do it, so that one odd sentence does not upset the next.
+#define JOIN_MEMORY 8           // answers
 static int piece_ms = 600, chunk_ms = 600, join_ms = 300;
 
 static int hold_back_ms(const Speech *s, int left_out)       // left_out: samples of silence taken off the beginning
@@ -207,7 +210,7 @@ static void measure(const jenny_stats_t *made)
     if (!chunks || jenny_voice_stopped()) return;
     piece_ms = (int)((made->graph_a_us + made->plan_us) / made->pieces / 1000);
     chunk_ms = (int)(made->graph_b_us / chunks / 1000);
-    if (made->pieces > 1) join_ms = (int)(made->left_out * 1000LL / JENNY_SAMPLE_RATE / (made->pieces - 1));
+    if (made->pieces > 1) join_ms += ((int)(made->left_out * 1000LL / JENNY_SAMPLE_RATE / (made->pieces - 1)) - join_ms) / JOIN_MEMORY;
 }
 
 bool voice_say(const char *text, double speed, Spoken *how)
