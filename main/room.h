@@ -11,7 +11,7 @@ typedef enum {
     ROOM_EAR,       // the ear's front and body
     ROOM_VOICE_A,   // her voice's first half: text to the shape of the sound
     ROOM_VOICE_B,   // and the second, which starts when the first is done
-    ROOM_SPEECH,    // what she is saying: lies after both halves, which run while it is played
+    ROOM_SPEECH,    // what she is saying, and what is heard meanwhile: lies after both halves, which run at the same time
     ROOM_TENANTS
 } RoomTenant;
 
@@ -23,8 +23,5 @@ void *room_take_fast(RoomTenant who, size_t bytes);  // in fast memory; NULL whe
 #define ROOM_SCRATCH_BYTES 4096
 #define ROOM_SCRATCHES 6
 uint8_t *room_scratch(int part);
-
-// A piece that is never shared: at the end of the room, behind what the tenants need. Ask for it when they all have theirs.
-void *room_take_own(size_t bytes);
 
 void room_print(void);

@@ -51,6 +51,10 @@
 // The tests play a recording in a room that is as quiet as a real one: up to this much noise in every sample. In perfect
 // digital silence the wake word model is unsure of this computer voice: it heard 76 of 120, and with this 120 of 120.
 #define TEST_ROOM_NOISE 60
+#define TEST_ECHO 16             // her voice in the microphone is about this much softer than what the speaker is given
+#define TEST_OVER_FIRST_MS 1000  // the long test talks over her this long after she begins, and each time a step later
+#define TEST_OVER_STEP_MS 2300
+#define TEST_OVER_MOST_MS 14000
 #define LEVEL_EVERY_MS 10000
 #define LOOK_FOR_PC_MS 1000  // this often it looks whether the PC asks for the long test
 #define PREPARE_AFTER_MS 1000 // nobody has spoken for this long, and she waits for no answer: time to get her next words ready
@@ -84,27 +88,57 @@ static int64_t until;             // when the time for an answer ends: a noise i
 static atomic_size_t test_at;     // how far the recording has been played
 static atomic_bool testing;       // the self-test plays a recording instead of the microphone
 
+static atomic_bool long_testing;  // the same with the speaker off: her voice in the microphone is made up too
+static atomic_int talk_over_ms;   // in the long test: the recording talks over her in this long; TALKING: now; 0: not at all
+#define TALKING 1
+
 static bool overhears;            // she can be interrupted by voice
+
+// The next piece of the recording, or nothing when it is over, with a little noise as in a room.
+static void add_recording(int16_t *sound, bool talk)
+{
+    const size_t bytes = block * sizeof *sound, at = atomic_load(&test_at);
+    const bool more = talk && at + bytes <= (size_t)(test_raw_end - test_raw);
+    static uint32_t dice;
+    if (at == 0) dice = 1;  // the same in every round: the same sound must give the same words
+    for (int i = 0; i < block; ++i) {
+        int16_t said = 0;
+        if (more) memcpy(&said, test_raw + at + i * sizeof said, sizeof said);
+        dice = dice * 1103515245u + 12345u;
+        const int x = sound[i] + said + (int)((dice >> 16) % (2 * TEST_ROOM_NOISE + 1)) - TEST_ROOM_NOISE;
+        sound[i] = (int16_t)(x > INT16_MAX ? INT16_MAX : x < INT16_MIN ? INT16_MIN : x);
+    }
+    if (more) atomic_store(&test_at, at + bytes);
+}
+
+// The long test while she speaks: what the microphone would hear if the speaker were on, and a child who talks over her.
+static void add_child(int16_t *sound, const int16_t *played)
+{
+    for (int i = 0; i < block; ++i) sound[i] = played[i] / TEST_ECHO;
+    int left = atomic_load(&talk_over_ms);
+    if (left > TALKING && voice_begun()) {
+        left -= block / PER_MS;
+        if (left <= TALKING) {
+            left = TALKING;
+            atomic_store(&test_at, 0);
+        }
+        atomic_store(&talk_over_ms, left);
+    }
+    add_recording(sound, left == TALKING);
+}
 
 // played: what the speaker played meanwhile. The recording of the tests stands still while she answers.
 static bool next_block(int16_t *sound, int16_t *played)
 {
-    if (!atomic_load(&testing) || (overhears && atomic_load(&speaking))) return sound_hear_both(sound, played, block) == ESP_OK;
+    if (!atomic_load(&testing) || (overhears && atomic_load(&speaking))) {
+        if (sound_hear_both(sound, played, block) != ESP_OK) return false;
+        if (atomic_load(&long_testing)) add_child(sound, played);
+        return true;
+    }
     memset(played, 0, block * sizeof *played);
+    memset(sound, 0, block * sizeof *sound);
     vTaskDelay(pdMS_TO_TICKS(block / PER_MS));  // at the speed of speech
-    const size_t bytes = block * sizeof *sound, at = atomic_load(&test_at);
-    memset(sound, 0, bytes);
-    if (at + bytes <= (size_t)(test_raw_end - test_raw)) {
-        memcpy(sound, test_raw + at, bytes);
-        atomic_store(&test_at, at + bytes);
-    }
-    static uint32_t dice;
-    if (at == 0) dice = 1;  // the same in every round: the same sound must give the same words
-    for (int i = 0; i < block; ++i) {
-        dice = dice * 1103515245u + 12345u;
-        const int x = sound[i] + (int)((dice >> 16) % (2 * TEST_ROOM_NOISE + 1)) - TEST_ROOM_NOISE;
-        sound[i] = (int16_t)(x > INT16_MAX ? INT16_MAX : x < INT16_MIN ? INT16_MIN : x);
-    }
+    add_recording(sound, true);
     return true;
 }
 
@@ -171,6 +205,8 @@ typedef struct {
     int64_t busy_us;
     int blocks, most_waiting, surest, wakes, worked;
     int64_t clean_us;
+    int work_ms;  // the wake word model goes on for this long
+    bool rested;  // and has not heard the last block
 } OverHer;
 
 static void show_over_her(OverHer *o)
@@ -182,27 +218,29 @@ static void show_over_her(OverHer *o)
     *o = (OverHer){0};
 }
 
-// The wake word in what is heard while she speaks. Most of the time nobody else says anything, and the model rests.
+// The wake word in what is heard while she speaks. Most of the time nobody else says anything, and the model rests. But first it
+// has to get rid of what it still holds from the child's question: in there is the last wake word.
 static void wake_over_her(const int16_t *sound, Heard *heard, OverHer *o)
 {
     static int16_t earlier[MAX_BLOCK];
-    static int work_ms;
-    if (overhear_somebody()) {
-        if (work_ms <= 0) {  // what came just before: "before" holds it, and this block as the last one
-            for (int back = SOMEBODY_BEFORE_MS * PER_MS / block; back > 0; --back) {
-                for (int i = 0; i < block; ++i) earlier[i] = before[(before_at + before_size - (back + 1) * block + i) % before_size];
-                hearing_feed(earlier, block, HEAR_WAKE, heard);
-                ++o->worked;
-                if (heard->wake) return;
-            }
-        }
-        work_ms = SOMEBODY_MS;
+    const bool fresh = hearing_is_fresh();
+    if (overhear_somebody()) o->work_ms = SOMEBODY_MS;
+    if (fresh && o->work_ms <= 0) {
+        o->rested = true;
+        return;
     }
-    if (work_ms <= 0) return;
-    work_ms -= block / PER_MS;
+    if (o->rested) {  // what came just before: "before" holds it, and this block as the last one
+        o->rested = false;
+        for (int back = SOMEBODY_BEFORE_MS * PER_MS / block; back > 0; --back) {
+            for (int i = 0; i < block; ++i) earlier[i] = before[(before_at + before_size - (back + 1) * block + i) % before_size];
+            hearing_feed(earlier, block, HEAR_WAKE, heard);
+            ++o->worked;
+            if (heard->wake) return;
+        }
+    }
+    o->work_ms -= block / PER_MS;
     ++o->worked;
     hearing_feed(sound, block, HEAR_WAKE, heard);
-    if (heard->wake) work_ms = 0;
 }
 
 static void forget_before(void) { memset(before, 0, before_size * sizeof *before); }
@@ -294,7 +332,8 @@ static void hearing_task(void *unused)
             if (waiting > over.most_waiting) over.most_waiting = waiting;
             if (heard.wake_percent > over.surest) over.surest = heard.wake_percent;
             over.wakes += heard.wake;
-            if (!heard.wake || atomic_load(&testing)) continue;
+            if (!heard.wake || (atomic_load(&testing) && atomic_load(&talk_over_ms) != TALKING)) continue;
+            atomic_store(&talk_over_ms, 0);
             interrupt_her();
             hers_ms = 0;  // the speaker is off at once
         }
@@ -384,6 +423,7 @@ static TurnEvent take_turn(char *text, size_t size, TickType_t wait)
             if (from != NOT_YET && samples > 0) ear_listen_ahead(kept + from, samples);
             continue;
         }
+        while (overhear_waiting()) vTaskDelay(1);  // what was heard over her lies where the ear works (overhear.h)
         switch (m.what) {
         case TURN_WOKEN:
         case TURN_PRESSED:
@@ -481,23 +521,39 @@ static int typed(void)  // a letter from the PC, or 0
 }
 
 // The long test (tools/toy_log.py --hours): the recording again and again, through the whole toy, with the speaker off.
-// Every round must hear the same words, and the memory must not go down. The letter q or the button ends it.
+// Every round must hear the same words, and the memory must not go down. In every second round the recording also talks
+// over her answer, each time at another moment: she must stop, and answer that. The letter q or the button ends it.
 static void long_test(char *text, size_t size)
 {
-    static char first[1024];
-    int rounds = 0, wrong = 0;
+    static char first[1024], answer[64];  // answer: how her first one begins
+    int rounds = 0, wrong = 0, over = 0, stopped = 0;
     const int64_t began = esp_timer_get_time();
     printf("\n[long test] started\n");
     voice_silent(true);
+    atomic_store(&long_testing, true);
     for (first[0] = 0; typed() != 'q' && !button_pressed();) {
         vTaskDelay(pdMS_TO_TICKS(2 * AFTER_SPEECH_MS));  // she is still deaf from her own answer: the wake word would be lost
         atomic_store(&open_ms, 0);
         atomic_store(&test_at, 0);
         atomic_store(&testing, true);
+        const bool talk_over = overhears && rounds % 2;
+        if (talk_over) atomic_store(&talk_over_ms, TEST_OVER_FIRST_MS + over * TEST_OVER_STEP_MS % TEST_OVER_MOST_MS);
         const TurnEvent how = take_turn(text, size, pdMS_TO_TICKS(TEST_WAIT_MS));
         const bool heard = how == TURN_ENDED && text[0];
-        if (heard && !first[0]) strlcpy(first, text, sizeof first);  // what the first round heard, not an empty one
-        const bool same = heard && !strcmp(first, text);
+        if (heard && !first[0]) {  // what the first round heard, not an empty one
+            strlcpy(first, text, sizeof first);
+            strlcpy(answer, thinking_reply() ? thinking_reply() : "", sizeof answer);
+        }
+        bool same = heard && !strcmp(first, text);
+        if (talk_over) {
+            const bool heard_over_her = atomic_exchange(&talk_over_ms, 0) == 0;
+            ++over;
+            stopped += heard_over_her;
+            // Her answer counts here, not each word: her voice was still in the beginning of the sound.
+            const bool again = heard_over_her && take_turn(text, size, pdMS_TO_TICKS(TEST_WAIT_MS)) == TURN_ENDED && thinking_reply()
+                               && !strncmp(answer, thinking_reply(), strlen(answer));
+            same = same && again;
+        }
         ++rounds;
         wrong += !same;
         printf("[long test] round %d after %.0f min: %s, %d wrong so far; free PSRAM %u KB (never under %u), fast memory %u KB (never under %u)\n",
@@ -507,7 +563,8 @@ static void long_test(char *text, size_t size)
     }
     voice_silent(false);
     atomic_store(&testing, false);
-    printf("[long test] ended: %d rounds, %d wrong\n", rounds, wrong);
+    atomic_store(&long_testing, false);
+    printf("[long test] ended: %d rounds, %d wrong; talked over her %d times, she stopped %d times\n", rounds, wrong, over, stopped);
 }
 
 void app_main(void)

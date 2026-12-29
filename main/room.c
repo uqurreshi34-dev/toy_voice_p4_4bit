@@ -4,11 +4,11 @@
 #include "ear_int8.h"
 #include "esp_heap_caps.h"
 
-#define ROOM_BYTES (6560 * 1024)  // what the ear needs, rounded up; her voice needs less
+#define ROOM_BYTES (6400 * 1024)  // what the ear needs, rounded up; her voice needs less
 #define ALIGN 16
 
 static uint8_t *room;
-static size_t taken[ROOM_TENANTS], taken_fast[ROOM_TENANTS], own;  // own: at the end, shared with nobody
+static size_t taken[ROOM_TENANTS], taken_fast[ROOM_TENANTS];
 
 int room_init(void)
 {
@@ -31,16 +31,7 @@ void *room_take(RoomTenant who, size_t bytes)
 {
     // The speech lies behind both halves: they must have all their pieces before it takes its first.
     if ((who == ROOM_VOICE_A || who == ROOM_VOICE_B) && taken[ROOM_SPEECH]) return NULL;
-    return take(room, ROOM_BYTES - own, &taken[who], who == ROOM_SPEECH ? most(taken) : 0, bytes);
-}
-
-void *room_take_own(size_t bytes)
-{
-    bytes = (bytes + ALIGN - 1) & ~(size_t)(ALIGN - 1);
-    const size_t speech = most(taken) + taken[ROOM_SPEECH], used = taken[ROOM_EAR] > speech ? taken[ROOM_EAR] : speech;
-    if (!room || used + own + bytes > ROOM_BYTES) return NULL;
-    own += bytes;
-    return room + ROOM_BYTES - own;
+    return take(room, ROOM_BYTES, &taken[who], who == ROOM_SPEECH ? most(taken) : 0, bytes);
 }
 
 void *room_take_fast(RoomTenant who, size_t bytes)
@@ -62,8 +53,8 @@ uint8_t *room_scratch(int part)
 
 void room_print(void)
 {
-    printf("work room %u KB: ear %u, voice %u and %u, speech %u, shared with nobody %u; fast: voice %u and %u, speech %u\n", (unsigned)(ROOM_BYTES / 1024),
+    printf("work room %u KB: ear %u, voice %u and %u, speech %u; fast: voice %u and %u, speech %u\n", (unsigned)(ROOM_BYTES / 1024),
            (unsigned)(taken[ROOM_EAR] / 1024), (unsigned)(taken[ROOM_VOICE_A] / 1024), (unsigned)(taken[ROOM_VOICE_B] / 1024),
-           (unsigned)(taken[ROOM_SPEECH] / 1024), (unsigned)(own / 1024), (unsigned)(taken_fast[ROOM_VOICE_A] / 1024),
+           (unsigned)(taken[ROOM_SPEECH] / 1024), (unsigned)(taken_fast[ROOM_VOICE_A] / 1024),
            (unsigned)(taken_fast[ROOM_VOICE_B] / 1024), (unsigned)(taken_fast[ROOM_SPEECH] / 1024));
 }

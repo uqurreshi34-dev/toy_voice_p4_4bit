@@ -20,6 +20,7 @@
 #include "jenny_text.h"
 #include "jenny_voice.h"
 #include "packs.h"
+#include "say_as.h"
 #include "sound.h"
 #include "head_start.h"
 
@@ -38,6 +39,7 @@
 #define KEEP_SILENT_MS 40
 
 extern uint8_t voice_tables[], voice_tables_end[];  // tables.S
+extern const char say_as_txt[] asm("_binary_say_as_txt_start");
 
 static bool ready, silent;
 static SemaphoreHandle_t wanted, done;
@@ -128,6 +130,22 @@ static int ask_text_task(const char *text, char *phonemes)
     xSemaphoreGive(wanted);
     xSemaphoreTake(done, portMAX_DELAY);
     return job.result;
+}
+
+// The sounds of a text, words from the pronunciation list as they are said there. NULL: nothing to say, or no memory.
+static char *phonemes_for(const char *text)
+{
+    const size_t size = say_as(say_as_txt, text, NULL, 0) + 1;
+    char *said = heap_caps_malloc(size, MALLOC_CAP_SPIRAM), *phonemes = heap_caps_malloc(size * ROOM_FOR_PHONEMES + SPARE, MALLOC_CAP_SPIRAM);
+    bool good = said && phonemes;
+    if (good) {
+        say_as(say_as_txt, text, said, size);
+        good = ask_text_task(said, phonemes) > 0;
+    }
+    heap_caps_free(said);
+    if (good) return phonemes;
+    heap_caps_free(phonemes);
+    return NULL;
 }
 
 // ---- the voice ---------------------------------------------------------------------------------------------------
@@ -237,11 +255,10 @@ bool voice_say(const char *text, double speed, Spoken *how)
 {
     *how = (Spoken){0};
     if (!ready || !text || !text[0]) return false;
-    char *phonemes = heap_caps_malloc(strlen(text) * ROOM_FOR_PHONEMES + SPARE, MALLOC_CAP_SPIRAM);
-    if (!phonemes) return false;
     const int64_t t0 = esp_timer_get_time();
     jenny_voice_go();
-    bool said = ask_text_task(text, phonemes) > 0;
+    char *phonemes = phonemes_for(text);
+    bool said = phonemes;
     how->text_ms = (int)((esp_timer_get_time() - t0) / 1000);
     if (said) {
         jenny_player_stats_t played = {0};
@@ -277,9 +294,8 @@ bool voice_prepare(int place, const char *text, double speed, bool (*stop)(void)
     const uint32_t what = esp_rom_crc32_le(esp_rom_crc32_le(1, (const uint8_t *)&speed, sizeof speed), (const uint8_t *)text, strlen(text)) | 1;
     if (there[place] == what) return true;
     there[place] = 0;
-    char *phonemes = heap_caps_malloc(strlen(text) * ROOM_FOR_PHONEMES + SPARE, MALLOC_CAP_SPIRAM);
-    if (!phonemes) return false;
-    if (ask_text_task(text, phonemes) > 0 && jenny_voice_prepare(place, phonemes, speed, stop)) there[place] = what;
+    char *phonemes = phonemes_for(text);
+    if (phonemes && jenny_voice_prepare(place, phonemes, speed, stop)) there[place] = what;
     heap_caps_free(phonemes);
     return there[place] == what;
 }

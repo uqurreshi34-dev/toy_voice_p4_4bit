@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import make_packs  # noqa: E402
+import test_say_as  # noqa: E402
 
 PACKS = {"ear": "ear_weights.bin", "brain": "jenny.brain", "voice": "voice.bin", "espeak": "espeak.img"}
 
@@ -28,6 +29,7 @@ def main():
         small = subprocess.run([*command, "--room", "1000"], capture_output=True, text=True)
         assert small.returncode and "STOPPED" in small.stderr, "too much for the flash was not noticed"
     print("ALL OK")
+    test_say_as.main()  # the words in the brain pack, as she says them
 
 
 if __name__ == "__main__":

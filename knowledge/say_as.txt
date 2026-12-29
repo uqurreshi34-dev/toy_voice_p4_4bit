@@ -1,0 +1,10 @@
+# How she says a word that is written in a way she reads wrongly:   written = said
+# It counts for that word everywhere, on its own or as a part of a word with a hyphen. Capitals do not matter.
+# A comma on the right makes a short pause. The same word on both sides: checked, she says it well as it is.
+# tests/test_say_as.py stops at every hyphenated word that is not in here yet.
+dino = dyno
+dino-snore = dyno, snore
+grown-up = grown-up
+grown-ups = grown-ups
+moo-vies = moooo, viz
+purr-ple = purr, pull

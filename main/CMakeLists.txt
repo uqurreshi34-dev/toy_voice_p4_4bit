@@ -22,14 +22,14 @@ endforeach()
 set(VOICE_A "voice/graph_a_api.c" "voice/graph_a_fast.c" "voice/graph_a/activations.c")
 set(VOICE_B "voice/graph_b_api.c" "voice/model_fast.c" "voice/model/activations.c")
 set(VOICE ${VOICE_A} ${VOICE_B} "voice/voice.c" "voice/head_start.c" "voice/tables.S" "voice/jenny_voice.c" "voice/jenny_player.c" "voice/jenny_rng.c"
-    "voice/comb_notch.c" "voice/jenny_text.c" "voice/jenny_phonemize.c" "voice/fast_int8.c")
+    "voice/comb_notch.c" "voice/jenny_text.c" "voice/jenny_phonemize.c" "voice/say_as.c" "voice/fast_int8.c")
 
 idf_component_register(
     SRCS "live_main.c" "ear_memory.c" "sound.c" "room.c" "hearing.cc" "hearing_models.c" "turn.c" "near.c" "button.c" "wake_cut.c" "begin.c" "ear_listen.c" "ear_features.c" "ear_body.c" "ear_tables.c" "packs.c" "echo.c" "overhear.c" "brain.c" "thinking.c" ${SHARED} ${KERNELS} ${GENERATED} ${VOICE}
     INCLUDE_DIRS "." "kernels" "voice"
     PRIV_REQUIRES speexdsp esp_driver_uart fatfs vfs mbedtls espeak-ng esp_timer esp_hw_support esp_rom heap esp_driver_i2s esp_driver_i2c esp_driver_gpio esp_partition esp-tflite-micro micro_frontend
     EMBED_FILES "selftest.raw"
-    EMBED_TXTFILES "check.txt")
+    EMBED_TXTFILES "check.txt" "${KNOWS}/say_as.txt")
 
 # Generated code (FEMTO-ML) and the kernel library are used as delivered: their warnings stay warnings.
 # -fno-math-errno: nothing reads errno, and rounding then takes one instruction instead of a call.
