@@ -22,4 +22,4 @@ int gb_api_window(void);         // frames per run (chunk + 2 x ctx = 96)
 int gb_api_samples(void);        // audio samples per run (window x hop)
 
 // window is [channels][window frames]; returns the run's audio (gb_api_samples() floats).
-const float *gb_api_run(const float *window);
+float *gb_api_run(const float *window);

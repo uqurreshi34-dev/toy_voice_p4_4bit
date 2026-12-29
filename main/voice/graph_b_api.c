@@ -12,7 +12,7 @@ int gb_api_channels(void) { return CHANNELS; }
 int gb_api_window(void) { return WINDOW; }
 int gb_api_samples(void) { return SAMPLES; }
 
-const float *gb_api_run(const float *window)
+float *gb_api_run(const float *window)
 {
     memcpy(tensor_z_p, window, sizeof tensor_z_p);
     run_model();
