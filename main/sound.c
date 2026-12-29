@@ -24,6 +24,7 @@ static const char *TAG = "sound";
 
 static i2c_master_dev_handle_t codec;
 static i2s_chan_handle_t sound_in, sound_out;
+static atomic_bool loopback;
 
 // The ES8311 as slave, MCLK 4.096 MHz = 256 x 16 kHz: the steps of Espressif's own es8311 driver, in its order.
 static const uint8_t RESET[][2] = {{0x00, 0x1F}};
@@ -127,9 +128,43 @@ esp_err_t sound_init(void)
     return ESP_OK;
 }
 
+// Register 0x44 of the ES8311, bits 4 to 6: what the chip sends. 0: the microphone in both slots; 4: what the speaker plays
+// in the left slot and the microphone in the right one.
+#define SENDS_REGISTER 0x44
+#define SENDS_MASK 0x70
+#define SENDS_BOTH 0x40
+
+esp_err_t sound_loopback(bool on)
+{
+    const uint8_t which = SENDS_REGISTER;
+    uint8_t now = 0;
+    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(codec, &which, 1, &now, 1, I2C_TIMEOUT_MS), TAG, "loopback");
+    const uint8_t setting[][2] = {{SENDS_REGISTER, (uint8_t)((now & ~SENDS_MASK) | (on ? SENDS_BOTH : 0))}};
+    ESP_RETURN_ON_ERROR(codec_write(setting, 1), TAG, "loopback");
+    atomic_store(&loopback, on);
+    return ESP_OK;
+}
+
+bool sound_loopback_works(void)
+{
+    int16_t microphone[DMA_SAMPLES], played[DMA_SAMPLES];
+    bool alive = false;
+    for (int i = 0; i < DMA_BLOCKS + CHECK_BLOCKS; ++i) {
+        if (sound_hear_both(microphone, played, DMA_SAMPLES) != ESP_OK) return false;
+        if (i < DMA_BLOCKS) continue;  // from before the setting
+        for (int k = 0; k < DMA_SAMPLES; ++k) {
+            if (played[k]) return false;  // no microphone is ever this quiet, and the speaker plays nothing
+            alive |= microphone[k] != microphone[0];
+        }
+    }
+    return alive;
+}
+
 // The sound chip sends its one microphone in both slots: the left one is kept. (Asked for one slot only, this chip
 // still hands over both: every sample twice, so speech at half speed.)
-esp_err_t sound_hear(int16_t *sound, size_t count)
+esp_err_t sound_hear(int16_t *sound, size_t count) { return sound_hear_both(sound, NULL, count); }
+
+esp_err_t sound_hear_both(int16_t *sound, int16_t *played, size_t count)
 {
     static int16_t both[2 * DMA_SAMPLES];
     while (count > 0) {
@@ -138,7 +173,12 @@ esp_err_t sound_hear(int16_t *sound, size_t count)
         const esp_err_t err = i2s_channel_read(sound_in, both, bytes, &got, 1000);
         if (err != ESP_OK) return err;
         if (got != bytes) return ESP_ERR_INVALID_SIZE;
-        for (size_t i = 0; i < n; ++i) sound[i] = both[2 * i];
+        const int microphone = atomic_load(&loopback) ? 1 : 0;
+        for (size_t i = 0; i < n; ++i) sound[i] = both[2 * i + microphone];
+        if (played) {
+            for (size_t i = 0; i < n; ++i) played[i] = both[2 * i];
+            played += n;
+        }
         sound += n;
         count -= n;
     }

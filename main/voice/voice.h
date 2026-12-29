@@ -25,4 +25,9 @@ bool voice_say(const char *text, double speed, Spoken *how);
 bool voice_prepare(int place, const char *text, double speed, bool (*stop)(void));
 void voice_wake_speaker(bool on);  // on: she is about to speak, so the speaker may wake up already; off: she will not after all
 void voice_silent(bool silent);  // all the work, but the speaker stays off: for tests that run all night
+// For work of others while she speaks. It slows her down, so it has to wait until voice_has_time, and says voice_disturbed.
+bool voice_begun(void);     // the first of it is on its way to the speaker
+// Can she spare this much time, without a pause in what is still to come? Also true when she has nothing left to make.
+bool voice_has_time(int us);
+void voice_disturbed(int us);  // so much of it was taken; 0: about to
 void voice_stop(void);  // from another task: silent at once

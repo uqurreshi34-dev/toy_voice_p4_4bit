@@ -3,6 +3,7 @@
 // so it costs almost no CPU, and it runs above the voice code so the speaker is always fed in time.
 #include "jenny_player.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -25,7 +26,7 @@ static const char *TAG = "player";
 static int16_t *s_pcm;
 static int s_capacity;
 static atomic_int s_written, s_played;
-static atomic_bool s_done, s_stop;
+static atomic_bool s_done = true, s_stop;
 static SemaphoreHandle_t s_more, s_finished;
 static TaskHandle_t s_task;
 static int64_t s_start_us, s_head_start_us, s_first_ready_us;
@@ -78,6 +79,13 @@ esp_err_t jenny_player_init(void)
 }
 
 void jenny_player_head_start(int64_t us) { s_head_start_us = us > 0 ? us : 0; }
+
+int jenny_player_lead_ms(void)
+{
+    if (atomic_load(&s_done) || atomic_load(&s_stop)) return INT_MAX;
+    const int played = atomic_load(&s_played);
+    return played ? (int)((atomic_load(&s_written) - played) * 1000LL / SOUND_RATE) : -1;
+}
 
 void jenny_player_stop(void)
 {

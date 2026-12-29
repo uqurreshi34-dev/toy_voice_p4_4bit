@@ -8,6 +8,7 @@ A talking toy for children aged 6 to 10. It listens, thinks and speaks on an ESP
 | Brain | words to an answer: stories, jokes, sums, facts, comfort | `main/brain.c`, `knowledge/jenny.brain` |
 | Voice | Jenny, with espeak-ng for the sounds of words | `main/voice`, `knowledge/voice.bin`, `components/espeak-ng` |
 | Hearing | wake word, when speech starts and stops, the talk button | `main/hearing.cc`, `main/turn.c` |
+| Hearing over her own voice | takes her voice out of the sound, so the wake word can interrupt her | `main/overhear.c`, `main/echo.c`, `components/speexdsp` |
 
 Board: Waveshare ESP32-P4-NANO (chip v3.x, 32 MB PSRAM, 16 MB flash). ESP-IDF v5.5.7.
 

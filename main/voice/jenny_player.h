@@ -19,6 +19,10 @@ esp_err_t jenny_player_init(void);
 // From another task: not a sound more of this speech.
 void jenny_player_stop(void);
 
+// How much of what she says is made but not yet played, in ms. INT_MAX: all of it is made, or she is silent.
+// -1: she has not begun yet.
+int jenny_player_lead_ms(void);
+
 // The sound chip must already be started (sound_init).
 // jenny_player_head_start may change it later, as long as nothing has been pushed yet.
 void jenny_player_head_start(int64_t us);

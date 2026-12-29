@@ -13,3 +13,7 @@ typedef struct {
 // ms to hold back from the moment her first chunk is ready. first_sound_ms: how much sound the first piece makes (known);
 // letters: how long the text of each piece is (the later pieces are guessed from it).
 int head_start_ms(const head_start_t *how, int first_sound_ms, const int *letters, int pieces);
+
+// Later, while she speaks: how much sound must be in hand now, so that the speaker never waits in what is still to come.
+// piece: the one she is at, its sound as far as known; chunks: how many of it are done. 0: nothing is left to do.
+int still_needed_ms(const head_start_t *how, int first_sound_ms, const int *letters, int pieces, int piece, int piece_sound_ms, int chunks);

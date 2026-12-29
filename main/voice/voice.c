@@ -1,5 +1,7 @@
 #include "voice.h"
+#include <limits.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -178,13 +180,31 @@ typedef struct {
 #define JOIN_MEMORY 8           // answers
 static int piece_ms = 600, chunk_ms = 600, join_ms = 300;
 
+static atomic_int to_spare_us;  // what others may take of her time until she hands over her next sound
+
+static head_start_t pace(const Speech *s, int left_out)
+{
+    return (head_start_t){.piece_ms = piece_ms, .chunk_ms = chunk_ms, .spare_ms = HEAD_SPARE_MS,
+        .chunk_sound_ms = JENNY_CHUNK * JENNY_HOP * 1000 / JENNY_SAMPLE_RATE, .gap_ms = -join_ms,
+        .left_out_ms = left_out * 1000 / JENNY_SAMPLE_RATE, .made = s->made->made};
+}
+
+static int piece_sound_ms(const Speech *s, int piece) { return (int)(s->made->frames[piece] * 1000LL * JENNY_HOP / JENNY_SAMPLE_RATE); }
+
+// How far ahead she is of what she needs from here on. Nothing before the speaker has begun: until then all of her time is hers.
+static void count_spare(const Speech *s)
+{
+    const int lead = jenny_player_lead_ms(), at = s->made->at_piece;
+    const head_start_t how = pace(s, 0);
+    const int spare = lead < 0 ? 0 : lead - how.spare_ms - still_needed_ms(&how, piece_sound_ms(s, 0), s->letters, s->pieces, at, piece_sound_ms(s, at), s->made->at_chunk);
+    atomic_store(&to_spare_us, spare > 0 ? spare * 1000 : 0);
+}
+
 static int hold_back_ms(const Speech *s, int left_out)       // left_out: samples of silence taken off the beginning
 {
     if (s->pieces < 2 && !s->made->made) return 0;
-    const head_start_t how = {.piece_ms = piece_ms, .chunk_ms = chunk_ms, .spare_ms = HEAD_SPARE_MS,
-        .chunk_sound_ms = JENNY_CHUNK * JENNY_HOP * 1000 / JENNY_SAMPLE_RATE, .gap_ms = -join_ms,
-        .left_out_ms = left_out * 1000 / JENNY_SAMPLE_RATE, .made = s->made->made};
-    const int most = head_start_ms(&how, (int)(s->made->frames[0] * 1000LL * JENNY_HOP / JENNY_SAMPLE_RATE), s->letters, s->pieces);
+    const head_start_t how = pace(s, left_out);
+    const int most = head_start_ms(&how, piece_sound_ms(s, 0), s->letters, s->pieces);
     return most > HEAD_START_MOST_MS ? HEAD_START_MOST_MS : most;
 }
 
@@ -202,13 +222,14 @@ static void to_speaker(const float *samples, int count, void *user)
         s->begun = true;
     }
     jenny_player_push(samples, count);
+    count_spare(s);
 }
 
 static void measure(const jenny_stats_t *made)
 {
     if (jenny_voice_stopped()) return;
-    if (made->graph_a_runs) piece_ms = (int)((made->graph_a_us + made->plan_us) / made->graph_a_runs / 1000);
-    if (made->graph_b_runs) chunk_ms = (int)(made->graph_b_us / made->graph_b_runs / 1000);
+    if (made->own_piece_runs) piece_ms = (int)(made->own_piece_us / made->own_piece_runs / 1000);
+    if (made->own_chunk_runs) chunk_ms = (int)(made->own_chunk_us / made->own_chunk_runs / 1000);
     if (made->pieces > 1) join_ms += ((int)(made->left_out * 1000LL / JENNY_SAMPLE_RATE / (made->pieces - 1)) - join_ms) / JOIN_MEMORY;
 }
 
@@ -265,6 +286,15 @@ bool voice_prepare(int place, const char *text, double speed, bool (*stop)(void)
 
 void voice_wake_speaker(bool on) { sound_amplifier(on && ready && !silent); }
 void voice_silent(bool on) { silent = on; }
+
+bool voice_begun(void) { return jenny_player_lead_ms() >= 0; }
+bool voice_has_time(int us) { return jenny_player_lead_ms() == INT_MAX || atomic_load(&to_spare_us) >= us; }
+
+void voice_disturbed(int us)
+{
+    jenny_voice_disturbed();
+    atomic_fetch_sub(&to_spare_us, us);
+}
 
 void voice_stop(void)
 {
