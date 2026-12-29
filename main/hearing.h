@@ -26,6 +26,7 @@ int hearing_wake_ms(void);  // from the start of the wake word until it is notic
 // feed at most that much at a time.
 // wants: which of the two to use; the other one rests, while nobody needs it.
 enum { HEAR_WAKE = 1, HEAR_SPEECH = 2 };
+bool hearing_is_fresh(void);  // false: the wake word model still holds sound from before its rest, and is not to be trusted yet
 bool hearing_feed(const int16_t *sound, int samples, int wants, Heard *heard);
 int hearing_step_ms(void);
 

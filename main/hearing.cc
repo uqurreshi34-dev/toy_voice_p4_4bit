@@ -126,6 +126,8 @@ const char *hearing_wake_word(void) { return hearing_wake.name; }
 int hearing_wake_ms(void) { return hearing_wake.said_ms; }
 int hearing_step_ms(void) { return wake.stride * HEARING_SLICE_MS; }
 
+bool hearing_is_fresh(void) { return rest_ms <= 0; }
+
 bool hearing_feed(const int16_t *sound, int samples, int wants, Heard *heard)
 {
     bool answered = false;

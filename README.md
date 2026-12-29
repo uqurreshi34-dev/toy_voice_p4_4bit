@@ -40,6 +40,11 @@ The build stops when the packs do not fit the flash (`partitions.csv`).
 What the ear reads from sound is written down once, in `tools/ear_sound.py`. The build stops when the ear's weights
 were made for other rules.
 
+## A word she says wrongly
+
+Put it in `knowledge/say_as.txt` as `written = said`, such as `dino = dyno`. Jokes and stories keep their own spelling.
+`tests/test_say_as.py` stops at a hyphenated word nobody has listened to yet.
+
 ## Checks
 
 GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c` and the build on every push and every pull

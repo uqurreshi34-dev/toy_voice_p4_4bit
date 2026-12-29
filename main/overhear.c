@@ -1,17 +1,19 @@
 #include "overhear.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <string.h>
 #include "echo.h"
 #include "room.h"
 #include "sound.h"
 
-#define WAIT_MS 2400     // the most sound that waits: she never works longer than this on what comes next
+#define WAIT_MS 6000     // the most sound that waits. At the start of a story she has no time to spare for about 3 s
 #define MOST_BLOCKS 256
 
 static int16_t *row;     // for each block the microphone's sound, then the speaker's
 static bool of_her[MOST_BLOCKS];
-static int size, blocks, first, waiting, lost;  // size: samples in a block
+static int size, blocks, first, lost;  // size: samples in a block
+static atomic_int waiting;
 
 // Somebody else: when her own voice is taken out, little is left of it. More of the sound than this stays, and it is louder than
 // the room is between her words.
@@ -30,7 +32,7 @@ const char *overhear_init(int block, int rate)
         sound_loopback(false);
         return "the sound chip does not say what it plays";
     }
-    row = wanted > 0 && wanted <= MOST_BLOCKS ? room_take_own(2 * sizeof *row * block * wanted) : NULL;
+    row = wanted > 0 && wanted <= MOST_BLOCKS ? room_take(ROOM_SPEECH, 2 * sizeof *row * block * wanted) : NULL;
     const bool echo = row && echo_start(rate);
     if (!echo || block % echo_step()) {
         echo_stop();
