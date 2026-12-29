@@ -6,6 +6,7 @@ TensorFlow Lite Micro for ESP-IDF (components/esp-tflite-micro): Google and Espr
   its own third-party licences in third_party/. Unchanged, without its examples.
 TensorFlow micro audio frontend (components/micro_frontend): Google, TensorFlow v2.18.0. Apache License 2.0. Two files
   (fft.cc, fft_util.cc) changed to use esp-tflite-micro's own FFT.
+SpeexDSP's echo canceller (components/speexdsp): Jean-Marc Valin, Xiph.Org, commit 47354aa. BSD licence, see its COPYING.
 Self-test recording: a computer voice (Piper, LibriTTS-R voice, trained on CC BY 4.0 data).
 The brain (knowledge/jenny.brain): taught with CLINC-150 (Larson et al., CC BY 3.0) and Taskmaster-1 (Google, CC BY 4.0),
   and with all-MiniLM-L6-v2 (sentence-transformers, Apache License 2.0) as its teacher. None of them is inside it.

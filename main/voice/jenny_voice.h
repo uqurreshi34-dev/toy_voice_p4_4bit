@@ -17,6 +17,9 @@ typedef struct {
     int pieces;
     int64_t graph_a_us, plan_us, graph_b_us, first_audio_us;  // first_audio_us: from the start of the call
     int graph_a_runs, graph_b_runs;  // how often each half worked
+    int64_t own_piece_us, own_chunk_us;  // the same work, but only where nothing else disturbed her (jenny_voice_disturbed)
+    int own_piece_runs, own_chunk_runs;
+    int at_piece, at_chunk;              // while she works: where in the text the sound is that is handed over now
     int made;                // chunks of the first piece that jenny_voice_prepare had made
     int samples;
     int left_out;            // samples of silence taken off where two pieces meet, less the pauses put there
@@ -34,6 +37,7 @@ esp_err_t jenny_voice_init(void);
 void jenny_voice_stop(void);
 void jenny_voice_go(void);
 bool jenny_voice_stopped(void);
+void jenny_voice_disturbed(void);  // from another task: it is working on her cores right now
 
 // Makes the beginning of what she will probably say soon, while nobody waits for it: jenny_voice_say() then starts with it
 // at once and works out the rest while it sounds. place: 0 to JENNY_PLACES - 1; what lay there goes. stop: asked after

@@ -16,12 +16,14 @@
 #include "jenny_rng.h"
 #include "jenny_settings.h"
 #include "mbedtls/sha256.h"
+#include "room.h"
 
 static const char *TAG = "jenny";
 
 #define FNV_OFFSET 0xcbf29ce484222325ULL
 #define FNV_PRIME 0x100000001b3ULL
 
+static atomic_uint s_disturbed;  // how often something else worked on her cores
 static atomic_bool s_stop;  // checked before each chunk (0.6 s of work)
 static bool s_ready;
 static int s_max_tokens, s_channels, s_window, s_samples, s_hop;
@@ -32,6 +34,10 @@ static uint64_t fnv1a(uint64_t hash, const void *data, size_t size)
     for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * FNV_PRIME;
     return hash;
 }
+
+// Between her two halves: the shape of a piece's sound. In the shared room (room.h), so it costs no memory of its own.
+#define MOST_FRAMES 640          // 10 s of sound in one piece, twice what her longest takes; a longer one gets its own memory
+static float *s_mean, *s_spread, *s_shape, *s_view;
 
 static void *psram(size_t size) { return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 
@@ -199,7 +205,7 @@ static int token_ids(const uint32_t *codes, int n, int16_t *ids, int max_ids)
 // Two chunks: 1.7 s of sound after the silence she starts with. Enough to make the next one meanwhile (1.0 s).
 #define MADE_CHUNKS 2
 #define MADE_BYTES (MADE_CHUNKS * JENNY_CHUNK * JENNY_HOP * sizeof(int16_t))
-#define MADE_LEAVE (640 * 1024)  // PSRAM that must stay free: her work on a long answer needs over half of this
+#define MADE_LEAVE (320 * 1024)  // PSRAM that must stay free: her work on her longest answer needs 0.2 MB of it
 #define MADE_SCALE 32767.0f      // as the speaker gets it
 
 typedef struct {
@@ -340,6 +346,7 @@ static int emit_made(const made_t *made, out_t *out)
     if (out->stats) {
         out->stats->made = made->chunks;
         out->stats->frames[0] = made->total;
+        out->stats->at_chunk = made->chunks;
     }
     for (int c = 0; c < made->chunks; ++c) {
         const int left = all - c * most, count = left < most ? left : most;
@@ -361,13 +368,14 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
     if (made && done * JENNY_CHUNK >= made->total) return ESP_OK;  // all of it was there
     const int C = s_channels;
     esp_err_t err = ESP_ERR_NO_MEM;
-    float *m_p = psram(sizeof(float) * C * n_ids), *logs_p = psram(sizeof(float) * C * n_ids);
+    float *const m_p = s_mean, *const logs_p = s_spread, *const window = s_view;
     float *logw = psram(sizeof(float) * n_ids);
     int32_t *frames = psram(sizeof(int32_t) * n_ids);
-    float *z_p = NULL, *window = psram(sizeof(float) * C * s_window);
-    if (!m_p || !logs_p || !logw || !frames || !window) goto done;
+    float *z_p = NULL;
+    if (!logw || !frames) goto done;
 
     // m_p, logs_p, logw = encoder.run(...)
+    const unsigned before = atomic_load(&s_disturbed);
     int64_t t0 = esp_timer_get_time();
     ga_api_run(ids, n_ids, m_p, logs_p, logw);
     int64_t t1 = esp_timer_get_time();
@@ -401,7 +409,7 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
     jenny_rng_t rng;
     jenny_rng_seed(&rng, seed);
 
-    z_p = psram(sizeof(float) * C * (total > 0 ? total : 1));
+    z_p = total <= MOST_FRAMES ? s_shape : psram(sizeof(float) * C * total);
     if (!z_p) goto done;
     const float noise_scale = (float)JENNY_NOISE_SCALE;
     uint64_t noise_hash = FNV_OFFSET;
@@ -421,6 +429,10 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
         }
     }
     int64_t t2 = esp_timer_get_time();
+    if (st && before == atomic_load(&s_disturbed)) {
+        st->own_piece_us += t2 - t0;
+        ++st->own_piece_runs;
+    }
 
     if (st && index < JENNY_MAX_PIECES) {
         st->seed[index] = seed;
@@ -445,9 +457,15 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
                 w[j] = row[src];
             }
         }
+        const unsigned others = atomic_load(&s_disturbed);
         const int64_t tb = esp_timer_get_time();
         const float *sound = gb_api_run(window);
-        gb_us += esp_timer_get_time() - tb;
+        const int64_t took = esp_timer_get_time() - tb;
+        gb_us += took;
+        if (st && others == atomic_load(&s_disturbed)) {
+            st->own_chunk_us += took;
+            ++st->own_chunk_runs;
+        }
         ++runs;
         int count = chunk * s_hop;
         const int left = (total - start) * s_hop;
@@ -460,6 +478,7 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
             }
             continue;
         }
+        if (st) st->at_piece = index, st->at_chunk = start / chunk + 1;
         emit_piece(out, sound + ctx * s_hop, count, left - count);
     }
 
@@ -478,18 +497,16 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
     }
 
 done:
-    heap_caps_free(m_p);
-    heap_caps_free(logs_p);
     heap_caps_free(logw);
     heap_caps_free(frames);
-    heap_caps_free(z_p);
-    heap_caps_free(window);
+    if (z_p != s_shape) heap_caps_free(z_p);
     if (err != ESP_OK) ESP_LOGE(TAG, "not enough memory for a piece of %d tokens", n_ids);
     return err;
 }
 
 void jenny_voice_go(void) { atomic_store(&s_stop, false); }
 void jenny_voice_stop(void) { atomic_store(&s_stop, true); }
+void jenny_voice_disturbed(void) { atomic_fetch_add(&s_disturbed, 1); }
 bool jenny_voice_stopped(void) { return atomic_load(&s_stop); }
 
 // ---- public -------------------------------------------------------------------------------------------
@@ -510,6 +527,11 @@ esp_err_t jenny_voice_init(void)
         ESP_LOGE(TAG, "graph_a/graph_b sizes do not match jenny_settings.h");
         return ESP_ERR_INVALID_SIZE;
     }
+    s_mean = room_take(ROOM_SPEECH, sizeof(float) * s_channels * s_max_tokens);
+    s_spread = room_take(ROOM_SPEECH, sizeof(float) * s_channels * s_max_tokens);
+    s_view = room_take(ROOM_SPEECH, sizeof(float) * s_channels * s_window);
+    s_shape = room_take(ROOM_SPEECH, sizeof(float) * s_channels * MOST_FRAMES);
+    if (!s_mean || !s_spread || !s_view || !s_shape) return ESP_ERR_NO_MEM;
     s_ready = true;
     return ESP_OK;
 }

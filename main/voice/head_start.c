@@ -18,3 +18,21 @@ int head_start_ms(const head_start_t *how, int first_sound_ms, const int *letter
     }
     return hold ? hold + how->spare_ms : 0;
 }
+
+int still_needed_ms(const head_start_t *how, int first_sound_ms, const int *letters, int pieces, int piece, int piece_sound_ms, int chunks)
+{
+    if (letters[0] <= 0 || how->chunk_sound_ms <= 0) return 0;
+    int ready = 0, sound = 0, need = 0;
+    for (int i = piece; i < pieces; ++i) {
+        const bool here = i == piece;
+        if (!here) ready += how->piece_ms, sound += how->gap_ms;
+        else if (i == 0 && how->made && chunks == how->made) ready += how->piece_ms;
+        int left = here ? piece_sound_ms - chunks * how->chunk_sound_ms : (int)((long long)first_sound_ms * letters[i] / letters[0]);
+        for (; left > 0; left -= how->chunk_sound_ms) {
+            ready += how->chunk_ms;
+            if (ready - sound > need) need = ready - sound;
+            sound += left < how->chunk_sound_ms ? left : how->chunk_sound_ms;
+        }
+    }
+    return need;
+}

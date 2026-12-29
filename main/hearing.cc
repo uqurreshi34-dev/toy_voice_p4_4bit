@@ -54,7 +54,8 @@ struct Net {
     }
 
     // True when the model ran (every stride slices).
-    bool Slice(const uint16_t *values)
+    // think: false only keeps it in step.
+    bool Slice(const uint16_t *values, bool think = true)
     {
         int8_t *in = run->input(0)->data.int8 + kFeatures * filled;
         for (int i = 0; i < kFeatures; ++i) {
@@ -63,7 +64,7 @@ struct Net {
         }
         if (++filled < stride) return false;
         filled = 0;
-        recent[at] = run->Invoke() == kTfLiteOk ? run->output(0)->data.uint8[0] : 0;
+        recent[at] = think && run->Invoke() == kTfLiteOk ? run->output(0)->data.uint8[0] : 0;
         at = (at + 1) % model->window;
         return true;
     }
@@ -125,7 +126,7 @@ const char *hearing_wake_word(void) { return hearing_wake.name; }
 int hearing_wake_ms(void) { return hearing_wake.said_ms; }
 int hearing_step_ms(void) { return wake.stride * HEARING_SLICE_MS; }
 
-bool hearing_feed(const int16_t *sound, int samples, bool want_wake, Heard *heard)
+bool hearing_feed(const int16_t *sound, int samples, int wants, Heard *heard)
 {
     bool answered = false;
     size_t left = samples;
@@ -139,14 +140,14 @@ bool hearing_feed(const int16_t *sound, int samples, bool want_wake, Heard *hear
             continue;
         }
         static bool wake_on = true;
-        if (speech.filled == 0) wake_on = want_wake;  // never half a stride: the two stay in step
+        if (speech.filled == 0) wake_on = wants & HEAR_WAKE;  // never half a stride: the two stay in step
         if (wake_on) {
             wake.Slice(out.values);
         } else {
             wake.Forget();
             rest_ms = kRestMs;  // it needs fresh sound before it can be trusted again
         }
-        if (!speech.Slice(out.values)) continue;
+        if (!speech.Slice(out.values, wants & HEAR_SPEECH)) continue;
         if (rest_ms > 0) rest_ms -= hearing_step_ms();
         heard->wake_percent = wake.Percent();
         heard->speech_percent = speech.Percent();

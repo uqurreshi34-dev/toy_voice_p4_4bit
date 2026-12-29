@@ -24,8 +24,9 @@ int hearing_wake_ms(void);  // from the start of the wake word until it is notic
 
 // Any amount of sound, in order. True when there is a new answer in *heard, every hearing_step_ms() of sound:
 // feed at most that much at a time.
-// want_wake: false rests the wake word model, while nobody needs it.
-bool hearing_feed(const int16_t *sound, int samples, bool want_wake, Heard *heard);
+// wants: which of the two to use; the other one rests, while nobody needs it.
+enum { HEAR_WAKE = 1, HEAR_SPEECH = 2 };
+bool hearing_feed(const int16_t *sound, int samples, int wants, Heard *heard);
 int hearing_step_ms(void);
 
 #ifdef __cplusplus

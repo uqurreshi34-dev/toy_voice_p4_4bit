@@ -24,4 +24,7 @@ void *room_take_fast(RoomTenant who, size_t bytes);  // in fast memory; NULL whe
 #define ROOM_SCRATCHES 6
 uint8_t *room_scratch(int part);
 
+// A piece that is never shared: at the end of the room, behind what the tenants need. Ask for it when they all have theirs.
+void *room_take_own(size_t bytes);
+
 void room_print(void);
