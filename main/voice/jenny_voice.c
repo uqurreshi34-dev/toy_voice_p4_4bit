@@ -180,24 +180,79 @@ static int split(const uint32_t *codes, int n, int limit, span_t *pieces, int ma
     return max_pieces;
 }
 
+static int symbol_id(uint32_t code)
+{
+    int lo = 0, hi = JENNY_N_SYMBOLS - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (jenny_symbol_codes[mid] == code) return jenny_symbol_ids[mid];
+        if (jenny_symbol_codes[mid] < code) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+}
+
 // jenny_text.token_ids(): known symbols to ids (others left out), blank 0 around and between them.
 static int token_ids(const uint32_t *codes, int n, int16_t *ids, int max_ids)
 {
     int count = 0;
     if (JENNY_ADD_BLANK && count < max_ids) ids[count++] = 0;
     for (int i = 0; i < n; ++i) {
-        int lo = 0, hi = JENNY_N_SYMBOLS - 1, found = -1;
-        while (lo <= hi) {
-            const int mid = (lo + hi) / 2;
-            if (jenny_symbol_codes[mid] == codes[i]) { found = jenny_symbol_ids[mid]; break; }
-            if (jenny_symbol_codes[mid] < codes[i]) lo = mid + 1; else hi = mid - 1;
-        }
+        const int found = symbol_id(codes[i]);
         if (found < 0) continue;
         if (count + (JENNY_ADD_BLANK ? 2 : 1) > max_ids) break;
         ids[count++] = (int16_t)found;
         if (JENNY_ADD_BLANK) ids[count++] = 0;
     }
     return count;
+}
+
+// ---- clear P, T and K ------------------------------------------------------------------------------------
+
+// The little puff of air of a P, T or K is what tells "peeling" from "feeling". Some of hers are as soft as an F, and a small
+// speaker loses them. So no puff stays more than this below the sound that follows it; louder ones are left alone. It is what
+// people do when they speak clearly, and it helps listeners more than making the sound longer.
+#define PUFF_UNDER_DB 10.0f
+#define PUFF_LIFT_MOST_DB 12.0f
+#define PUFF_AFTER 12       // frames after it in which its vowel is looked for: less than the context around each chunk
+#define PUFF_RAMP 64        // samples (4 ms)
+static const uint32_t PUFFS[] = {'p', 't', 'k'};
+static int16_t s_puffs[sizeof PUFFS / sizeof PUFFS[0]];
+
+static bool has_puff(int16_t id)
+{
+    for (size_t i = 0; i < sizeof s_puffs / sizeof s_puffs[0]; ++i) if (s_puffs[i] == id) return true;
+    return false;
+}
+
+// The loudest frame's power between two samples.
+static float loudest(const float *sound, int from, int to)
+{
+    float most = 0;
+    for (; from + s_hop <= to; from += s_hop / 2) {
+        float power = 0;
+        for (int i = from; i < from + s_hop; ++i) power += sound[i] * sound[i];
+        if (power > most) most = power;
+    }
+    return most;
+}
+
+// sound: a run of the second half, [samples] long, whose first sample belongs to frame [first] of the piece.
+static void lift_puffs(float *sound, int samples, int first, const int16_t *ids, const int32_t *frames, int n_ids)
+{
+    for (int t = 0, at = 0; t < n_ids; at += frames[t++]) {
+        if (!has_puff(ids[t])) continue;
+        const int blank = t + 1 < n_ids && ids[t + 1] == 0 ? frames[t + 1] : 0;
+        int from = (at - first) * s_hop, to = from + (frames[t] + blank) * s_hop, end = to + PUFF_AFTER * s_hop;
+        if (from < 0 || to > samples) continue;  // a part of it: outside the chunk's own frames, which have all of theirs
+        if (end > samples) end = samples;
+        const float puff = loudest(sound, from, to), want = loudest(sound, to, end) * powf(10.0f, -PUFF_UNDER_DB / 10.0f);
+        if (puff <= 0 || puff >= want) continue;
+        const float most = powf(10.0f, PUFF_LIFT_MOST_DB / 20.0f), needed = sqrtf(want / puff), gain = (needed < most ? needed : most) - 1.0f;
+        for (int i = from; i < to; ++i) {
+            const int edge = i - from < to - i ? i - from : to - i;
+            sound[i] *= 1.0f + gain * (edge < PUFF_RAMP ? (float)edge / PUFF_RAMP : 1.0f);
+        }
+    }
 }
 
 // ---- beginnings made before they are needed ----------------------------------------------------------
@@ -459,13 +514,14 @@ static esp_err_t speak_piece(const char *piece_utf8, const int16_t *ids, int n_i
         }
         const unsigned others = atomic_load(&s_disturbed);
         const int64_t tb = esp_timer_get_time();
-        const float *sound = gb_api_run(window);
+        float *sound = gb_api_run(window);
         const int64_t took = esp_timer_get_time() - tb;
         gb_us += took;
         if (st && others == atomic_load(&s_disturbed)) {
             st->own_chunk_us += took;
             ++st->own_chunk_runs;
         }
+        lift_puffs(sound, s_window * s_hop, start - ctx, ids, frames, n_ids);
         ++runs;
         int count = chunk * s_hop;
         const int left = (total - start) * s_hop;
@@ -532,6 +588,7 @@ esp_err_t jenny_voice_init(void)
     s_view = room_take(ROOM_SPEECH, sizeof(float) * s_channels * s_window);
     s_shape = room_take(ROOM_SPEECH, sizeof(float) * s_channels * MOST_FRAMES);
     if (!s_mean || !s_spread || !s_view || !s_shape) return ESP_ERR_NO_MEM;
+    for (size_t i = 0; i < sizeof PUFFS / sizeof PUFFS[0]; ++i) s_puffs[i] = (int16_t)symbol_id(PUFFS[i]);
     s_ready = true;
     return ESP_OK;
 }
