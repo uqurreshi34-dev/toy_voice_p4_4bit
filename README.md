@@ -40,6 +40,13 @@ The build stops when the packs do not fit the flash (`partitions.csv`).
 What the ear reads from sound is written down once, in `tools/ear_sound.py`. The build stops when the ear's weights
 were made for other rules.
 
+## Change something she says
+
+    python tools/change_words.py 'old words' 'new words'
+
+It changes the wording in the brain pack and shows each sentence before and after. What the brain listens for stays the
+same. Then run the brain test and flash.
+
 ## A word she says wrongly
 
 Put it in `knowledge/say_as.txt` as `written = said`, such as `dino = dyno`. Jokes and stories keep their own spelling.
