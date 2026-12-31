@@ -26,6 +26,7 @@ WAITING = re.compile(r"\[waiting\] sound level: average (\d+), loudest (\d+) of 
 
 # What the screen shows for a line from the board: (pattern, words). Everything else goes to the log alone.
 SCREEN = (
+    (re.compile(r"^\[(?:update|words)\] (.*)"), r"[update] \1"),
     (re.compile(r"READY\. (.+?, then ask something)"), r"\n=== Ready. \1. Ctrl+C stops. ==="),
     (re.compile(r"\[(?!an answer)(.+?)\] I'm listening"), r"\n(\1: listening...)"),
     (re.compile(r"^\[voice\] (she cannot speak.*)"), r"*** \1"),

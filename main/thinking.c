@@ -7,7 +7,7 @@
 #include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "packs.h"
+#include "words.h"
 
 #define REMEMBER_S 60         // a question is remembered this long, for an answer after the wake word
 #define LETTERS_A_SECOND 15   // how fast she speaks; until she has her voice, the time it takes to read the answer
@@ -20,16 +20,13 @@ static uint32_t any(void *user) { (void)user; return esp_random(); }
 
 const char *thinking_init(void)
 {
-    size_t size = 0;
-    const char *wrong = packs_load("brain", NULL, 0, &size);
-    if (wrong) return wrong;
     brain = heap_caps_calloc(1, sizeof *brain, MALLOC_CAP_SPIRAM);
-    void *pack = heap_caps_aligned_alloc(16, size, MALLOC_CAP_SPIRAM);
-    if (!brain || !pack) return "no memory for the brain";
-    wrong = packs_load("brain", pack, size, &size);
-    if (wrong) return wrong;
+    if (!brain) return "no memory for the brain";
     const brain_host_t host = {.random = any};
-    return brain_open(brain, pack, size, &host);
+    uint32_t update = 0;
+    const char *wrong = words_open(brain, &host, &update, -1, NULL);
+    if (!wrong) printf("[words] %s %u\n", update ? "update" : "as the toy was made, update", (unsigned)update);
+    return wrong;
 }
 
 void thinking_check(void)  // each line: sentence <tab> understood <tab> first choice <tab> how sure, as on the PC

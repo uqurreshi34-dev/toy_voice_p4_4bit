@@ -47,6 +47,20 @@ were made for other rules.
 It changes the wording in the brain pack and shows each sentence before and after. What the brain listens for stays the
 same. Then run the brain test and flash.
 
+## Teach her something new from a phone
+
+Once, before the first build: `python tools/make_key.py`. The secret half of the key stays outside the project; keep a copy of it.
+
+    python tools/make_update.py --add joke 'Why ...? Because ...!'
+
+Send `updates/jenny_1.update` to the phone. Hold the talk button for 10 seconds: the toy starts its update mode (`update/`)
+and makes its own Wi-Fi, without internet. Join it, open the page it shows, choose the file and send it. She keeps what
+she had unless the update is signed with our key, is newer, and her brain opens with it. The words arrive in one of two
+places in the flash by turns, so a loss of power never leaves her without words. An update holds words only: new skills
+need a new program.
+
+The board's Wi-Fi chip (ESP32-C5) is delivered empty. It needs ESP-Hosted 3.1.0, the version in `update/main/idf_component.yml`.
+
 ## A word she says wrongly
 
 Put it in `knowledge/say_as.txt` as `written = said`, such as `dino = dyno`. Jokes and stories keep their own spelling.
@@ -54,7 +68,7 @@ Put it in `knowledge/say_as.txt` as `written = said`, such as `dino = dyno`. Jok
 
 ## Checks
 
-GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c` and the build on every push and every pull
+GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c`, `tests/test_update.py` and the build on every push and every pull
 request. Speed, memory, microphone and speaker need the board.
 
 ## Licences
