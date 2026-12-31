@@ -1,6 +1,12 @@
 # Name,   Type, SubType, Offset,   Size
-nvs,      data, nvs,     0x9000,   0x6000
+nvs,      data, nvs,     0x9000,   0x4000
+otadata,  data, ota,     0xd000,   0x2000
 phy_init, data, phy,     0xf000,   0x1000
-factory,  app,  factory, 0x10000,  0x220000
+factory,  app,  factory, 0x10000,  0x21E000
 # What the toy knows, packed small: the ear's tables and the brain's pack (tools/make_packs.py)
-packs,    data, 0x40,    0x230000, 0xDD0000
+packs,    data, 0x40,    0x22E000, 0xD39000
+# New words from a phone, one update in each by turns (main/words.h)
+words_a,  data, 0x41,    0xF67000, 0xC000
+words_b,  data, 0x41,    0xF73000, 0xC000
+# The update mode (update/): a small program of its own, so that the toy keeps all its memory while she talks
+update,   app,  ota_0,   0xF80000, 0x80000

@@ -10,3 +10,8 @@ __pycache__/
 
 # Logs of the board: they hold what people said near it
 logs/
+
+# Updates made with tools/make_update.py, and never a secret key
+updates/
+*.pem
+update/sdkconfig

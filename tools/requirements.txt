@@ -1,3 +1,4 @@
+cryptography>=42
 numpy>=2.0
 onnx>=1.20
 onnxruntime>=1.23

@@ -41,6 +41,7 @@ typedef struct {
     struct { const uint8_t *at; uint32_t len; } sec[20];
     brain_host_t host;
     uint32_t seed, used[BRAIN_MAX_SETS], riddles_used;
+    uint32_t fresh[BRAIN_MAX_SETS];                                      /* lines that came with the last update: they are said first */
     uint8_t next[BRAIN_MAX_SETS], next_riddle;                           /* already chosen for the next time (brain_next): which one + 1, 0 = not yet */
     int open, worried;          /* listening without the wake word; the last question was 'are you okay?' */
     int ask, riddle, unsure;    /* the intent just offered, the riddle being played, how often it was unsure in a row */

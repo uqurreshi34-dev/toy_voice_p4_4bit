@@ -29,6 +29,7 @@
 #include "thinking.h"
 #include "turn.h"
 #include "two_cores.h"
+#include "update_mode.h"
 #include "voice.h"
 #include "wake_cut.h"
 
@@ -567,6 +568,16 @@ static void long_test(char *text, size_t size)
     printf("[long test] ended: %d rounds, %d wrong; talked over her %d times, she stopped %d times\n", rounds, wrong, over, stopped);
 }
 
+static void go_to_update_mode(void)
+{
+    Spoken spoken;
+    printf("\n%s\n", UPDATE_SAYS);
+    atomic_store(&speaking, true);
+    if (voice_ready()) voice_say(UPDATE_SAYS, thinking_speed(), &spoken);
+    atomic_store(&speaking, false);
+    update_mode_start();
+}
+
 void app_main(void)
 {
     static char text[1024];
@@ -639,11 +650,13 @@ void app_main(void)
         return;
     }
     atomic_store(&testing, false);
+    update_mode_watch();
     printf("\nREADY. Press BOOT once or say \"%s\", then ask something. (Ctrl+] to leave.)\n", hearing_wake_word());
     for (;;) {
         if (take_turn(text, sizeof text, pdMS_TO_TICKS(LOOK_FOR_PC_MS)) != TURN_NONE) continue;
         const int letter = typed();
         if (letter == 'l') long_test(text, sizeof text);
+        else if (update_mode_wanted()) go_to_update_mode();
         else prepare();
     }
 }

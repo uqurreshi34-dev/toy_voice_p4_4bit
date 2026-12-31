@@ -1,6 +1,7 @@
 #include "brain.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---- the pack ---------------------------------------------------------------------------------------------- */
@@ -65,6 +66,10 @@ const char *brain_open(brain_t *b, const void *pack, size_t size, const brain_ho
     for (int i = 0; i < N(uint32_t, S_QID); i++) if (AT(uint32_t, S_QID)[i] >= (uint32_t)N(qword_t, S_QWORD)) return "a fact in the pack is damaged";
     if (host) b->host = *host;
     b->p = p; b->size = h[1]; b->seed = 2463534242u; b->ask = b->riddle = -1;
+    for (const char *f = brain_info(b, "fresh"); f && *f; f += strcspn(f, ","), f += strspn(f, ", ")) {   /* joke 14, story 4: lines from there on are new */
+        const size_t l = strcspn(f, " ,"); const int from = atoi(f + l);
+        for (int k = 0; k < N(route_t, S_ROUTE); k++) { const char *name = str(b, AT(route_t, S_ROUTE)[k].name); if (strlen(name) == l && !memcmp(name, f, l) && from > 0 && from < 32) b->fresh[k] = ~0u << from; }
+    }
     return NULL;
 }
 void brain_forget(brain_t *b) { b->ask = b->riddle = -1; b->unsure = b->worried = 0; }
@@ -249,9 +254,10 @@ static int think(brain_t *b) {
 static void put(brain_t *b, const char *s, int n) { size_t l = strlen(b->out); if (n < 0) n = strlen(s); if (n > (int)(sizeof b->out - 1 - l)) n = sizeof b->out - 1 - l; memcpy(b->out + l, s, n); b->out[l + n] = 0; }
 static int lines(const brain_t *b, int set) { uint32_t n = AT(set_t, S_SET)[set].count; return n > 32 ? 32 : (int)n; }
 static const char *line(const brain_t *b, int set, int i) { return str(b, AT(uint32_t, S_LINE)[AT(set_t, S_SET)[set].first + i]); }
-static int choose(brain_t *b, uint32_t of, uint32_t *used, int next) {    /* one of these (a bit each), not used since the others were; next: the one already chosen + 1 */
+static int choose(brain_t *b, uint32_t of, uint32_t *used, uint32_t fresh, int next) {   /* one of these (a bit each), not used since the others were, the fresh ones first; next: the one already chosen + 1 */
     if (!(of & ~*used)) *used &= ~of;
     of &= ~*used;
+    if (of & fresh) of &= fresh;
     if (next && of >> (next - 1) & 1) return next - 1;
     int left = 0, i = 0;
     for (uint32_t m = of; m; m &= m - 1) left++;
@@ -268,7 +274,7 @@ static void fill(brain_t *b, int set, int i, const char *x, const char *y) {
     }
 }
 static void say_one(brain_t *b, int set, uint32_t of, const char *x, const char *y) {     /* one of these lines (a bit each) */
-    const int i = choose(b, of, &b->used[set], b->next[set]);
+    const int i = choose(b, of, &b->used[set], b->fresh[set], b->next[set]);
     b->used[set] |= 1u << i;
     if (b->next[set] == i + 1) b->next[set] = 0;
     fill(b, set, i, x, y);
@@ -549,7 +555,7 @@ static int sounds_right(const brain_t *b, const riddle_t *r) {
     }
     return best >= (int)r->first && best < (int)(r->first + r->count) ? best - (int)r->first : -1;
 }
-static int choose_riddle(brain_t *b) { const int n = N(riddle_t, S_RIDDLE); return choose(b, ~0u >> (n < 32 ? 32 - n : 0), &b->riddles_used, b->next_riddle); }
+static int choose_riddle(brain_t *b) { const int n = N(riddle_t, S_RIDDLE); return choose(b, ~0u >> (n < 32 ? 32 - n : 0), &b->riddles_used, 0, b->next_riddle); }
 static void riddle(brain_t *b) {
     const int i = choose_riddle(b);
     b->riddles_used |= 1u << i; b->next_riddle = 0; b->riddle = i; own(b, L_RIDDLE, str(b, AT(riddle_t, S_RIDDLE)[i].ask));
@@ -653,7 +659,7 @@ int brain_next(brain_t *b, int which, char *to, size_t size) {
     char kept[BRAIN_REPLY]; memcpy(kept, b->out, sizeof kept);
     const int is_riddle = AT(route_t, S_ROUTE)[found].what == DO_RIDDLE, set = is_riddle ? (int)AT(model_t, S_MODEL)->intents + L_RIDDLE : found;
     if (is_riddle) b->next_riddle = choose_riddle(b) + 1;
-    const int i = choose(b, all_lines(b, set), &b->used[set], b->next[set]);
+    const int i = choose(b, all_lines(b, set), &b->used[set], b->fresh[set], b->next[set]);
     b->next[set] = i + 1;
     fill(b, set, i, is_riddle ? str(b, AT(riddle_t, S_RIDDLE)[b->next_riddle - 1].ask) : NULL, NULL);
     const int whole = strlen(b->out) < size;

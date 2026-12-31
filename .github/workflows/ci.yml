@@ -1,7 +1,8 @@
 # Checks every push and pull request:
 #   host-tests  the ear and the toy read sound by the same rules, the toy's own C code hears a recording,
-#               the brain gives its 66 expected answers, and the generated files are up to date
-#   firmware    the program still builds with the same ESP-IDF as the PC (v5.5.7)
+#               the brain gives its 66 expected answers, a bad update or a loss of power does no harm,
+#               and the generated files are up to date
+#   firmware    the toy and its update mode still build with the same ESP-IDF as the PC (v5.5.7)
 # Not run here, because they need the board: the microphone, the speaker, speed and memory.
 name: CI
 
@@ -27,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: python -m pip install "numpy>=2.0"
+      - run: python -m pip install "numpy>=2.0" "cryptography>=42"
 
       - name: Generated files are up to date
         run: |
@@ -46,6 +47,17 @@ jobs:
         run: |
           gcc -O2 -Wall -Imain tests/test_brain.c main/brain.c -lm -o /tmp/brain_test
           /tmp/brain_test knowledge/jenny.brain main/check.txt
+
+      - name: New words from a phone can do no harm
+        env:
+          MBEDTLS: mbedtls-3.6.6
+          SHA256: 8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a
+        run: |
+          curl -sSfLo /tmp/mbedtls.tar.bz2 "https://github.com/Mbed-TLS/mbedtls/releases/download/$MBEDTLS/$MBEDTLS.tar.bz2"
+          echo "$SHA256  /tmp/mbedtls.tar.bz2" | sha256sum --check
+          tar xjf /tmp/mbedtls.tar.bz2 -C /tmp
+          make -C "/tmp/$MBEDTLS" lib -j4 > /dev/null
+          python tests/test_update.py "/tmp/$MBEDTLS"
 
   firmware:
     runs-on: ubuntu-24.04
