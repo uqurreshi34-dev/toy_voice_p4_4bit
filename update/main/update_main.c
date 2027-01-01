@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hotspot.h"
+#include "news.h"
 #include "nvs_flash.h"
 #include "receive.h"
 
@@ -18,6 +19,7 @@
 
 static void be_the_toy_again(const char *why)
 {
+    news_leave(receive_done() ? NEWS_LEARNED : NEWS_NOTHING_NEW);
     printf("[update] %s. Back to the toy\n", why);
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));

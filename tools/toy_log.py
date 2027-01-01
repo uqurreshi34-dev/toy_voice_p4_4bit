@@ -37,9 +37,9 @@ SCREEN = (
     (re.compile(r"^\[no answer\] back to waiting for \"(.+?)\""), r'(time is up: say "\1")'),
     (re.compile(r"too quiet to be the child|not an answer to her question"), r"(background noise: ignored)"),
     (re.compile(r"^\[nothing said\]"), r"(nothing said)"),
-    (re.compile(r"(could not start.*|SELF-TEST FAILED|\*\*\*.*|\[microphone\].*|Guru Meditation.*|BRAIN CHECK: .* same as on the PC)"), r"\1"),
+    (re.compile(r"(could not start.*|\*\*\*.*|\[microphone\].*|Guru Meditation.*|BRAIN CHECK: .* same as on the PC)"), r"\1"),
 )
-NOT_HER = {"heard", "brain", "loudness", "ms", "SELF", "THE", "BRAIN"}
+NOT_HER = {"heard", "brain", "loudness", "ms", "THE", "BRAIN"}
 
 
 def on_screen(line):
