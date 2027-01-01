@@ -1,6 +1,6 @@
 topic: dinosaurs
 number: 1
-revision: 1
+revision: 2
 says: dinosaur
 about: dinosaurs
 heard: dino, t rex, tyrannosaurus, tyrannosaurus rex, triceratops, stegosaurus, diplodocus, velociraptor, raptor
@@ -12,10 +12,22 @@ What do you call a dinosaur that never gives up? A try, try, try ceratops!
 What should you do when you find a dinosaur in your bed? Find somewhere else to sleep!
 What do dinosaurs have on their bathroom floor? Rep tiles!
 What do you say when you invite a dinosaur to your house? Tea, Rex?
+What do you call a dinosaur who crashes his car? Tyrannosaurus wrecks!
+What does a Triceratops sit on? Its tricera bottom!
+What time is it when a dinosaur sits on your fence? Time to get a new fence!
+What is the best way to talk to a Velociraptor? From very far away!
+Why did the dinosaur eat the factory? Because she was a plant eater!
+Why does the museum have old dinosaur bones? Because it can't afford new ones!
+What do you call a dinosaur in a cowboy hat? Tyrannosaurus Tex!
+What do you get if you cross a dinosaur with a firework? Dino mite!
+What do you get when a dinosaur kicks a ball into the net? A dino score!
+Why did nobody hear Tyrannosaurus Rex clapping? Because his arms were too short!
 
 [story]
 Once upon a time there was a little dinosaur called Dot, who had the longest neck in the valley. She kept bumping it on the trees, and she wished it was short. One day a baby bird fell out of its nest, high up in the tallest tree. Nobody could reach it. Nobody but Dot! Up, up, up went her neck, and she put the baby back. After that, Dot loved her long, long neck. The end.
 Once upon a time a big Tyrannosaurus Rex called Roary had a secret. He was scared of the dark. One night he heard a tiny voice. It was a little mouse, and she was scared of the dark too. So they sat close together and counted the stars. One, two, three. And before they got to ten, they were both fast asleep. The end.
+Once upon a time a little Stegosaurus called Spike could not go to sleep. So his mum said, let's go for a walk and say goodnight to everyone. They said goodnight to the long necks, who were munching the very last leaf. They said goodnight to the Triceratops family, all snuggled up in a circle. They said goodnight to the river, and the river said, shhh. They said goodnight to the big round moon, and Spike thought the moon winked at him. By the time they got home, Spike's feet were slow and his eyes were small. You forgot somebody, whispered his mum. Who, said Spike. And she kissed him on the nose. Goodnight, Spike. But Spike was already asleep. The end.
+Once upon a time there was an egg that would not hatch. All the other eggs went crack, crack, crack, and out came baby dinosaurs. But this egg just sat there. The babies tapped on it. Hello, they said, are you coming out? No thank you, said a tiny voice. It is nice in here. What is it like out there? So the babies told her. There is sunshine, and it feels like a hug. There is mud, and it goes squelch. And there is us, and we want to play. The egg was quiet for a long time. Then it wobbled. Then it went crack. Out came a very small dinosaur with very big eyes. You didn't tell me, she said, that the sky was so blue! They called her Sky, and she was never scared of anything new again. The end.
 
 [fun_fact]
 Did you know that the word dinosaur means terrible lizard?
@@ -24,3 +36,13 @@ Did you know that birds are living dinosaurs? So there may be a tiny dinosaur in
 Did you know that baby dinosaurs hatched out of eggs?
 Did you know that Ankylosaurus had a heavy club at the end of its tail?
 Did you know that Tyrannosaurus Rex lived closer in time to us than to Stegosaurus?
+Did you know that Velociraptor was only about as big as a turkey?
+Did you know that the very first dinosaur to be given a name was found in England?
+Did you know that scientists have found dinosaur poo that turned into stone?
+Did you know that dinosaurs lived in every part of the world, even in Antarctica?
+Did you know that Diplodocus was longer than two buses in a row?
+Did you know that the flying reptiles called pterosaurs were not dinosaurs at all?
+Did you know that one dinosaur had a hollow crest on its head, and it may have sounded like a trumpet?
+Did you know that some dinosaurs swallowed stones to help mash up the food in their tummies?
+Did you know that some dinosaurs sat on their nests to look after their eggs, just like birds do?
+Did you know that dinosaurs were around for more than one hundred and sixty million years?

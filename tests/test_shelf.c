@@ -93,6 +93,12 @@ static bool post(esp_err_t (*to)(httpd_req_t *), const void *data, size_t size, 
 static bool send(int which) { return post(take_pack, content[which], length[which], length[which]); }
 static bool take_off(const char *topic) { return post(remove_pack, topic, strlen(topic), strlen(topic)); }
 
+static bool is_in(const char *pack, size_t size, const char *line)
+{
+    for (size_t at = 0; at < size; at += strlen(pack + at) + 1) if (!strcmp(pack + at, line)) return true;
+    return false;
+}
+
 // The toy starts, and her brain takes what is on the shelf. Returns how many packs; number: of the dinosaurs, 0 for none
 static int start_toy(int *number, int *revision)
 {
@@ -103,15 +109,16 @@ static int start_toy(int *number, int *revision)
     assert(!brain_open(&brain, own, own_size, &host));
     const int count = shelf_list(list);
     *number = 0;
+    int dinosaurs = -1;
     for (int i = 0; i < count; ++i) {
         const char *wrong = shelf_open(&list[i], text[i]);
         if (!wrong) wrong = brain_add(&brain, text[i], list[i].head.size);
         if (wrong) continue;
-        if (!strcmp(list[i].head.topic, "dinosaurs")) *number = list[i].head.number, *revision = list[i].head.revision;
+        if (!strcmp(list[i].head.topic, "dinosaurs")) dinosaurs = i, *number = list[i].head.number, *revision = list[i].head.revision;
     }
     assert(strlen(brain_hear(&brain, "tell me a joke").reply) > 10);
-    const bool about = strstr(brain_hear(&brain, "tell me a dinosaur joke").reply, "inosaur");
-    assert(about || !*number);
+    const char *joke = brain_hear(&brain, "tell me a dinosaur joke").reply;
+    assert(dinosaurs < 0 || is_in(text[dinosaurs], list[dinosaurs].head.size, joke));
     return count;
 }
 static void expect(int packs, int number, int revision)

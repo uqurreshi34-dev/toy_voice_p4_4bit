@@ -1,0 +1,47 @@
+topic: unicorns
+number: 1
+revision: 1
+says: unicorn
+about: unicorns
+
+[joke]
+What do you call a unicorn with no horn? A horse!
+What does a unicorn ride to school? A unicycle!
+What do unicorns have that no other animal has? Baby unicorns!
+Why did the unicorn cross the road? To visit her neighbours!
+What is a unicorn's favourite dinner? Unicorn on the cob!
+What do you call a unicorn's dad? Pop corn!
+What did the unicorn say when she fell over? Help, I can't giddy up!
+Why did the unicorn join the band? Because she already had a horn!
+Why are unicorn jokes so silly? Because they are unicorny!
+Where does a unicorn go when she is poorly? To the horsepital!
+What is a unicorn's favourite game? Stable tennis!
+What did the mummy unicorn say at night? Come on, it's pasture bedtime!
+Which side of a unicorn has the most sparkles? The outside!
+Where do unicorns go shopping? On Mane Street!
+What do you give a unicorn with a cold? Cough stirrup!
+What did the teacher ask the unicorn? Why the long face?
+
+[story]
+Once upon a time there was a little unicorn called Pearl whose horn did not sparkle. She polished it with leaves. She washed it in the stream. Nothing worked. Then one dark night her friends got lost in the forest. Pearl was so worried about them that her horn began to glow, brighter and brighter, until all of them could see the way home. It turned out that Pearl's horn did not sparkle for showing off. It sparkled for helping. The end.
+Once upon a time a unicorn called Toffee found a cloud stuck in a tree. I'm stuck, said the cloud, and I have rain to deliver! So Toffee pushed with her nose, and she pulled with her teeth, and pop, the cloud was free. Thank you, said the cloud. It rained on the flowers, and then it made a rainbow, just for her. And at the end of the rainbow there was no gold at all. There was a big bowl of strawberries. Toffee thought that was much better. The end.
+Once upon a time, at the top of a hill, there lived a unicorn called Clover, who wanted to know where the rainbow ends. So one morning, after the rain, she set off. She met a hedgehog. Can I come, he asked. Of course, said Clover. They met a duck who had lost her way, and a very slow tortoise, and they all came too. They walked and they walked. They shared their apples, and they sang silly songs. But every time they got close, the rainbow moved a little further away. When the sun went down, the rainbow was gone. Oh no, said the hedgehog, we never found the end. Clover looked at her three new friends, all sitting close together in the grass. I think we did, she said. The end.
+Once upon a time a girl called Amira could not sleep, because there was a unicorn in her garden. It was eating the roses. Excuse me, said Amira from the window, those are my grandma's. I'm so sorry, said the unicorn. I get hungry when I'm looking for dreams. What kind of dreams, asked Amira. Lost ones, said the unicorn. I find them, and I carry them back to the children they belong to. He shook his mane, and something small and golden floated up to her window. I think this one is yours. Amira caught it in both hands. It was warm, and it smelled of the sea. She got back into bed, and closed her eyes, and all night long she dreamed that she was sailing on a boat made of stars. In the morning there was one rose missing. Grandma never did find out why. The end.
+
+[fun_fact]
+Did you know that the unicorn is the national animal of Scotland?
+Did you know that the word unicorn means one horn?
+Did you know that there is a whale that looks as if it has a unicorn's horn? It is called a narwhal, the unicorn of the sea!
+Did you know that the long horn of a narwhal is really a tooth?
+Did you know that long ago people sold the tusks of narwhals and said they were unicorn horns?
+Did you know that long ago a unicorn horn cost more than gold? But really it was a tooth from a whale!
+Did you know that Queen Elizabeth the First had a cup that people thought was made of unicorn horn?
+Did you know that in old stories a unicorn could make dirty water clean with its horn?
+Did you know that Scotland once had gold coins called unicorns?
+Did you know that there is a unicorn in the night sky? It is made of stars!
+Did you know that the kings of Denmark had a throne that was said to be made of unicorn horns? They were really the tusks of narwhals.
+Did you know that the King's coat of arms has a lion on one side and a unicorn on the other?
+Did you know that there was once a giant rhino that we call the Siberian unicorn? It lived at the same time as people!
+Did you know that in some old pictures the unicorn has a little beard, like a goat?
+Did you know that in some old pictures the unicorn has a tail like a lion?
+Did you know that the unicorn of Scotland is often shown with a golden chain?

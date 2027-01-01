@@ -1,6 +1,6 @@
 topic: cats
 number: 1
-revision: 1
+revision: 2
 says: cat
 about: cats
 heard: kitten, kitty, pussy cat
@@ -8,19 +8,41 @@ heard: kitten, kitty, pussy cat
 [joke]
 What do cats like to eat on a hot day? Mice cream!
 Why did the cat run away from the tree? Because it was scared of the bark!
-What is the best day of the week for a cat? Caturday!
+What is the best day of the week for a cat? Catterday!
 How do two cats end a fight? They hiss and make up!
 Why don't cats play cards in the jungle? Because there are too many cheetahs!
 What do you call a cat who loves to bowl? An alley cat!
+What do you call a big pile of kittens? A meowntin!
+What is a cat's favourite song? Three Blind Mice!
+Why did the cat sit on the computer? To keep an eye on the mouse!
+What do you call a cat who eats lemons? A sour puss!
+What is a cat's favourite lesson at school? Hiss tory!
+Why are cats so good at computer games? Because they have nine lives!
+What did the cat say when she bumped her head? Me, ouw!
+What do you call a cat with eight legs who loves to swim? An octopuss!
+Where did the kittens go on their school trip? To the mewzeum!
+What happened when the cat ate a ball of wool? She had mittens!
 
 [story]
 Once upon a time there was a kitten called Pip, who wanted to catch the moon. She jumped at it from the wall. She jumped at it from the shed. Then she saw the moon in a puddle, and splash! She was very wet, and the moon was gone. Her mum licked her dry and whispered, the moon is not for catching, Pip. It is for sleeping under. The end.
 Once upon a time an old cat called Captain lived on a boat. Every night he walked around the deck and looked at the sea. One night he saw a little light, far away. Meow, he called, meow! The sailors woke up, and they found a lost fisherman in a tiny boat. Captain got a whole fish for breakfast. The end.
+Once upon a time a black cat called Midnight wanted to find the warmest place in the world. She tried the window, but the sun went behind a cloud. She tried the washing basket, but somebody took the towels away. She tried the top of the fridge, and it was warm, but it went hum, hum, hum. She even tried a shoe, but only her front paws would fit. At last she climbed the stairs, one by one, and pushed open a door. There was a bed, and in the bed there was a child, and the child lifted up the blanket. In went Midnight. She turned around once. She turned around twice. And then she lay down and began to purr. She had found it. The warmest place in the world is next to somebody you love. The end.
+Once upon a time there was a cat called Biscuit who was scared of everything. She was scared of the hoover. She was scared of the doorbell. She was even scared of her own tail. One rainy night she heard a tiny squeak outside the door. It was a kitten, all wet, and even smaller than she was. Biscuit's legs were shaking. But she went out into the rain, and she walked next to the kitten, all the way back to the warm kitchen. Weren't you scared, asked the kitten. Yes, said Biscuit. I was scared the whole time. Then you are the bravest cat in the world, said the kitten. And do you know what? From that day on, Biscuit was only scared of the hoover. The end.
 
 [fun_fact]
 Did you know that a group of cats is called a clowder?
 Did you know that a cat's whiskers help it to feel whether it fits through a gap?
 Did you know that most cats have five toes on each front paw, but only four on each back paw?
 Did you know that cats can't taste sweet things?
-Did you know that a cat can jump about five times as high as it is tall?
+Did you know that a cat can jump about six times as high as it is tall?
 Did you know that a cat can turn its ears to face backwards?
+Did you know that a group of kittens is called a kindle?
+Did you know that kittens are born with their eyes shut? They open them when they are about ten days old.
+Did you know that the fastest runner in the world is a cat? It is the cheetah!
+Did you know that snow leopards use their long fluffy tails like a blanket?
+Did you know that if you blink slowly at a cat, it may blink slowly back? It is a way of being friends.
+Did you know that cats only need a little bit of light to see at night, much less than we do?
+Did you know that a cat's tongue is covered in tiny hooks? It works just like a hairbrush.
+Did you know that no two tigers have the same stripes?
+Did you know that when a cat walks, its back paws step almost exactly where its front paws were?
+Did you know that cats don't just have whiskers on their faces? They have some on the backs of their front legs too!
