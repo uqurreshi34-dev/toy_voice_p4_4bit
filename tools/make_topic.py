@@ -65,16 +65,19 @@ def our_key(folder):
     return key
 
 
-def app_list(packs):
+def app_list(packs, own):
     """assets/packs/index.ts in the app: what there is to choose from. Written as the app's own tools would (prettier)."""
+    def holds(lists):
+        return "{ " + ", ".join(f"{name}: {len(lines)}" for name, lines in lists.items() if lines) + " }"
     out = ["// Made by tools/make_topic.py in the toy's project. Do not edit it by hand.", ""]
     out += [f"import {topic}{number} from './{topic}_{number}.pack';" for topic, number, _ in packs]
-    out += ["", "export type Pack = {", "  topic: string;", "  number: number;", "  revision: number;", "  name: string;",
-            "  holds: Partial<Record<'" + "' | '".join(topics.LISTS) + "', number>>;", "  file: number;", "};", "", "export const PACKS: readonly Pack[] = ["]
+    out += ["", "export type Kind = '" + "' | '".join(topics.LISTS) + "';", "", "/** How many of each there are. */", "export type Contents = Partial<Record<Kind, number>>;",
+            "", "export type Pack = {", "  topic: string;", "  title: string;", "  number: number;", "  revision: number;", "  contents: Contents;", "  file: number;", "};",
+            "", "/** What every toy has for ever, without any pack. */", f"export const OWN: Contents = {holds(own)};",
+            "", "export const PACKS: readonly Pack[] = ["]
     for topic, number, (about, lists) in packs:
-        holds = ", ".join(f"{name}: {len(lines)}" for name, lines in lists.items() if lines)
-        out += ["  {", f"    topic: '{topic}',", f"    number: {number},", f"    revision: {int(about['revision'])},", f"    name: '{about['about'].capitalize()} {number}',",
-                f"    holds: {{ {holds} }},", f"    file: {topic}{number},", "  },"]
+        out += ["  {", f"    topic: '{topic}',", f"    title: '{about['about'].capitalize()}',", f"    number: {number},", f"    revision: {int(about['revision'])},",
+                f"    contents: {holds(lists)},", f"    file: {topic}{number},", "  },"]
     return "\n".join(out + ["];", ""])
 
 
@@ -84,7 +87,8 @@ def main():
     parser.add_argument("--app", type=Path, help="the folder of the app, to put them there too")
     parser.add_argument("--key", type=Path, default=make_key.FOLDER, help="the folder of the secret key")
     args = parser.parse_args()
-    files = {path.stem: made for path, made in topics.everything().items() if path != topics.OWN}
+    files = {path.stem: made for path, made in topics.everything().items()}
+    _, own = files.pop(topics.OWN.stem)
     unknown = [name for name in args.names if name not in files]
     if unknown:
         raise SystemExit(f"there is no topics/{unknown[0]}.txt")
@@ -107,7 +111,7 @@ def main():
         for name in args.names or files:
             shutil.copy(PACKS / f"{name}.pack", to)
         there = sorted((about["topic"], int(about["number"]), (about, lists)) for name, (about, lists) in files.items() if (to / f"{name}.pack").exists())
-        (to / "index.ts").write_text(app_list(there), encoding="utf-8", newline="\n")
+        (to / "index.ts").write_text(app_list(there, own), encoding="utf-8", newline="\n")
         print(f"The app has {len(there)} packs now")
     print(f"They are in {to if args.app else PACKS}")
 
