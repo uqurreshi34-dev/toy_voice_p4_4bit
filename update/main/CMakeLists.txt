@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION AND NOT toy_cache STREQUAL "CONFIG_CACHE_L2_C
     message(FATAL_ERROR "The toy has ${toy_cache}, the update mode ${CONFIG_CACHE_L2_CACHE_SIZE}: delete update/sdkconfig and look at update/sdkconfig.defaults")
 endif()
 idf_component_register(
-    SRCS "update_main.c" "hotspot.c" "receive.c" "dns_reply.c" "${TOY}/words.c" "${TOY}/packs.c" "${TOY}/brain.c"
+    SRCS "update_main.c" "hotspot.c" "receive.c" "dns_reply.c" "label.c" "${TOY}/words.c" "${TOY}/packs.c" "${TOY}/brain.c"
     INCLUDE_DIRS "." PRIV_INCLUDE_DIRS "${TOY}"
     EMBED_FILES "${KEY}" EMBED_TXTFILES "page.html")
 set_property(SOURCE "${TOY}/brain.c" APPEND PROPERTY COMPILE_OPTIONS "-Wno-format-truncation")

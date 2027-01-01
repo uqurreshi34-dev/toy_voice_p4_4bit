@@ -400,6 +400,8 @@ static double listening_cost(void)
     return (esp_timer_get_time() - t0) / 1e4;
 }
 
+static void go_to_update_mode(void);
+
 static int not_wanted(void) { return atomic_load(&current_try) != trying; }
 
 // Follows one conversation turn, from the wake word to the words. Returns how it ended, or TURN_NONE when nothing
@@ -417,6 +419,7 @@ static TurnEvent take_turn(char *text, size_t size, TickType_t wait)
     for (;;) {
         if (!xQueueReceive(messages, &m, listening ? pdMS_TO_TICKS(AHEAD_EVERY_MS) : wait)) {
             if (!listening) return TURN_NONE;
+            if (update_mode_wanted()) go_to_update_mode();  // the same press made her listen: nobody is asking anything
             const int start = atomic_load(&kept_from);
             if (start != from) ear_listen_new();
             from = start;

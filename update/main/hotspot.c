@@ -12,10 +12,12 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "label.h"
 #include "lwip/sockets.h"
 
+// A toy without a sticker yet, such as a board on a desk: another name each time, so a phone never tries an old password
 #define NAME "Jenny-"
-#define NAME_DIGITS 4     // a new name each time, so a phone never tries an old password
+#define NAME_DIGITS 4
 #define PASSWORD_DIGITS 8
 #define CHANNEL 6         // 2.4 GHz, which every phone has
 #define PHONES 1
@@ -42,6 +44,21 @@ static void digits(char *out, int count)
         out[i] = '0' + r % 10;
     }
     out[count] = 0;
+}
+
+// Name and password from the sticker, or new ones, which are shown.
+static void who_am_i(Label *me)
+{
+    if (label_read(me)) {
+        printf("[update] Wi-Fi name: %s\n[update] password:   on its sticker\n", me->name);
+        return;
+    }
+    *me = (Label){.name = NAME};
+    bootloader_random_enable();  // the P4 has no radio of its own to make its random numbers random
+    digits(me->name + strlen(me->name), NAME_DIGITS);
+    digits(me->password, PASSWORD_DIGITS);
+    bootloader_random_disable();
+    printf("[update] this toy has no sticker yet (tools/make_sticker.py)\n[update] Wi-Fi name: %s\n[update] password:   %s\n", me->name, me->password);
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -91,17 +108,13 @@ esp_err_t hotspot_start(void)
     ESP_RETURN_ON_ERROR(esp_netif_dhcps_start(net), TAG, "address");
     ESP_RETURN_ON_FALSE(esp_hosted_init() == 0 && esp_hosted_connect_to_slave() == 0, ESP_FAIL, TAG, "the Wi-Fi chip");
 
-    char name[sizeof NAME + NAME_DIGITS] = NAME, password[PASSWORD_DIGITS + 1];
-    bootloader_random_enable();  // the P4 has no radio of its own to make its random numbers random
-    digits(name + strlen(name), NAME_DIGITS);
-    digits(password, PASSWORD_DIGITS);
-    bootloader_random_disable();
-
+    Label me;
+    who_am_i(&me);
     wifi_config_t ap = {.ap = {.channel = CHANNEL, .max_connection = PHONES, .authmode = WIFI_AUTH_WPA2_PSK,
                                .beacon_interval = 100, .pmf_cfg = {.capable = true}}};
-    ap.ap.ssid_len = strlen(name);
-    memcpy(ap.ap.ssid, name, ap.ap.ssid_len);
-    memcpy(ap.ap.password, password, sizeof password);
+    ap.ap.ssid_len = strlen(me.name);
+    memcpy(ap.ap.ssid, me.name, ap.ap.ssid_len);
+    memcpy(ap.ap.password, me.password, strlen(me.password));  // the rest of it is 0
     const wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_RETURN_ON_ERROR(esp_wifi_init(&cfg), TAG, "init");
     ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "storage");
@@ -111,6 +124,6 @@ esp_err_t hotspot_start(void)
     for (int ms = 0; !atomic_load(&up) && ms < START_MS; ms += 100) vTaskDelay(pdMS_TO_TICKS(100));
     ESP_RETURN_ON_FALSE(atomic_load(&up), ESP_ERR_TIMEOUT, TAG, "start");
     ESP_RETURN_ON_FALSE(xTaskCreate(dns, "dns", 4096, NULL, 5, NULL) == pdPASS, ESP_ERR_NO_MEM, TAG, "dns");
-    printf("[update] Wi-Fi name: %s\n[update] password:   %s\n[update] page:       http://" IPSTR "\n", name, password, IP2STR(&ip.ip));
+    printf("[update] page:       http://" IPSTR "\n", IP2STR(&ip.ip));
     return ESP_OK;
 }
