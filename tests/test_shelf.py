@@ -36,6 +36,7 @@ def main():
     ours, stranger = (ec.generate_private_key(ec.SECP256R1()) for _ in range(2))
     files = topics.everything()
     (dinos, dino_lists), (cats, cat_lists) = files[topics.TOPICS / "dinosaurs_1.txt"], files[topics.TOPICS / "cats_1.txt"]
+    dinos, cats = dict(dinos, revision="1"), dict(cats, revision="1")  # whatever the real ones are at by now
     second = dict(dinos, number="2")
     packs = [make_topic.sign(dinos, dino_lists, ours), make_topic.sign(second, other(dino_lists, "two"), ours),
              make_topic.sign(dict(second, revision="2"), other(dino_lists, "again"), ours), make_topic.sign(cats, cat_lists, ours),
