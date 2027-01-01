@@ -60,6 +60,26 @@ void thinking_check(void)  // each line: sentence <tab> understood <tab> first c
     if (n) printf("BRAIN CHECK: %d of %d answers the same as on the PC, %.0f ms on average, %.0f ms at most\n", same, n, all / 1000.0 / n, slowest / 1000.0);
 }
 
+const char *thinking_name(void) { return brain_info(brain, "toy_name"); }
+
+void thinking_learned(char *to, size_t size)  // fresh is a list such as: joke 16, fun_fact 31
+{
+    const char *fresh = brain_info(brain, "fresh");
+    size_t at = 0;
+    if (size) *to = 0;
+    for (const char *p = fresh; p && *p; p = strchr(p, ','), p = p ? p + 1 : NULL) {
+        p += strspn(p, " ");
+        const int letters = (int)strcspn(p, " ,");
+        const int more = snprintf(to + at, size - at, "%sa %.*s", at ? " or " : "", letters, p);
+        if (more < 0 || (size_t)more >= size - at) {  // no room for this one: what fits is enough
+            to[at] = 0;
+            break;
+        }
+        at += more;
+    }
+    for (char *c = to; *c; ++c) if (*c == '_') *c = ' ';
+}
+
 static const char *reply;
 const char *thinking_reply(void) { return reply; }
 bool thinking_next(int which, char *to, size_t size) { return brain_next(brain, which, to, size); }
@@ -99,7 +119,7 @@ int thinking_answer(const char *said, bool answer, bool far)
     last = t0;
     if (r.act != BRAIN_STOP) reply = r.reply;
     worried = r.worried;
-    printf("  %s: %s\n", brain_info(brain, "toy_name"), r.act == BRAIN_STOP ? "(stops talking)" : r.reply);
+    printf("  %s: %s\n", thinking_name(), r.act == BRAIN_STOP ? "(stops talking)" : r.reply);
     printf("  brain: %s, %.0f%% sure, %.0f ms\n", r.intent ? r.intent : r.guess ? r.guess : "nothing", 100 * r.sure, ms);
     return r.asks ? (int)(strlen(r.reply) * 1000 / LETTERS_A_SECOND) : 0;
 }

@@ -23,6 +23,7 @@
 #include "freertos/task.h"
 #include "hearing.h"
 #include "near.h"
+#include "news.h"
 #include "overhear.h"
 #include "room.h"
 #include "sound.h"
@@ -48,7 +49,7 @@
 #define SOMEBODY_MS 1200      // once somebody seems to speak over her, the wake word model works for at least this long
 #define SOMEBODY_BEFORE_MS 300  // and starts this much earlier
 #define AFTER_SPEECH_MS 300   // the room goes on ringing for a moment after she has spoken
-#define TEST_WAIT_MS 15000  // the self-test has failed if nothing happens for this long
+#define TEST_WAIT_MS 15000  // a round of the long test has failed if nothing happens for this long
 // The tests play a recording in a room that is as quiet as a real one: up to this much noise in every sample. In perfect
 // digital silence the wake word model is unsure of this computer voice: it heard 76 of 120, and with this 120 of 120.
 #define TEST_ROOM_NOISE 60
@@ -59,6 +60,10 @@
 #define LEVEL_EVERY_MS 10000
 #define LOOK_FOR_PC_MS 1000  // this often it looks whether the PC asks for the long test
 #define PREPARE_AFTER_MS 1000 // nobody has spoken for this long, and she waits for no answer: time to get her next words ready
+#define HELLO_SAYS "Hello! I'm %s. I'm ready to play!"
+#define LEARNED_SAYS "I learned something new! Ask me for %s."
+#define LEARNED_ANYTHING "a joke or a story"
+#define NOTHING_NEW_SAYS "Nothing new this time. Let's play!"
 #define AHEAD_EVERY_MS 100  // while someone speaks, the work that can be done already is done this often
 
 extern const uint8_t test_raw[] asm("_binary_selftest_raw_start"), test_raw_end[] asm("_binary_selftest_raw_end");
@@ -87,7 +92,7 @@ static atomic_bool speaking;      // she hears herself: nothing counts but the b
 static int trying;                // the ear's: the try it is working on
 static int64_t until;             // when the time for an answer ends: a noise in between does not use it up
 static atomic_size_t test_at;     // how far the recording has been played
-static atomic_bool testing;       // the self-test plays a recording instead of the microphone
+static atomic_bool testing;       // the long test plays a recording instead of the microphone
 
 static atomic_bool long_testing;  // the same with the speaker off: her voice in the microphone is made up too
 static atomic_int talk_over_ms;   // in the long test: the recording talks over her in this long; TALKING: now; 0: not at all
@@ -257,7 +262,7 @@ static void interrupt_her(void)
 static void hearing_task(void *unused)
 {
     (void)unused;
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // the self-test starts it
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // it begins when everything is ready
     static int16_t sound[MAX_BLOCK], played[MAX_BLOCK];
     Turn turn = {0};
     int64_t last_speech = 0;
@@ -532,7 +537,7 @@ static void long_test(char *text, size_t size)
     static char first[1024], answer[64];  // answer: how her first one begins
     int rounds = 0, wrong = 0, over = 0, stopped = 0;
     const int64_t began = esp_timer_get_time();
-    printf("\n[long test] started\n");
+    printf("\n[long test] started: a recording says \"%s\"\n", SELFTEST_SAYS);
     voice_silent(true);
     atomic_store(&long_testing, true);
     for (first[0] = 0; typed() != 'q' && !button_pressed();) {
@@ -571,14 +576,39 @@ static void long_test(char *text, size_t size)
     printf("[long test] ended: %d rounds, %d wrong; talked over her %d times, she stopped %d times\n", rounds, wrong, over, stopped);
 }
 
-static void go_to_update_mode(void)
+// Something she says by herself, and not as an answer.
+static void say(const char *words)
 {
     Spoken spoken;
-    printf("\n%s\n", UPDATE_SAYS);
+    printf("\n%s: %s\n", thinking_name(), words);
+    if (!voice_ready()) return;
     atomic_store(&speaking, true);
-    if (voice_ready()) voice_say(UPDATE_SAYS, thinking_speed(), &spoken);
+    voice_say(words, thinking_speed(), &spoken);
     atomic_store(&speaking, false);
+}
+
+static void go_to_update_mode(void)
+{
+    say(UPDATE_SAYS);
     update_mode_start();
+}
+
+// The first thing she says. After a fault she starts again without a word: it can be the middle of the night.
+static void greet(void)
+{
+    char words[160], what[80];
+    const News news = news_take();
+    const esp_reset_reason_t why = esp_reset_reason();
+    if (news == NEWS_LEARNED) {
+        thinking_learned(what, sizeof what);
+        snprintf(words, sizeof words, LEARNED_SAYS, what[0] ? what : LEARNED_ANYTHING);
+        say(words);
+    } else if (news == NEWS_NOTHING_NEW) {
+        say(NOTHING_NEW_SAYS);
+    } else if (why == ESP_RST_POWERON || why == ESP_RST_EXT || why == ESP_RST_USB) {
+        snprintf(words, sizeof words, HELLO_SAYS, thinking_name());
+        say(words);
+    }
 }
 
 void app_main(void)
@@ -643,16 +673,12 @@ void app_main(void)
            ahead ? "on" : "off", (unsigned)(fast / 1024));
     if ((ahead ? with : without) > LISTENING_MOST) printf("*** TOO SLOW: it will miss words. Please tell Claude. ***\n");
 
-    printf("\nSELF-TEST: a recording says \"%s\"\n", SELFTEST_SAYS);
-    atomic_store(&testing, true);
-    xTaskNotifyGive(hearer);
-    const TurnEvent how = take_turn(text, sizeof text, pdMS_TO_TICKS(TEST_WAIT_MS));
-    printf("SELF-TEST %s\n", how == TURN_ENDED && text[0] ? "DONE" : "FAILED");
     if (microphone != ESP_OK) {
         printf("The microphone did not start (%s), so I can't listen live.\nDONE\n", esp_err_to_name(microphone));
         return;
     }
-    atomic_store(&testing, false);
+    xTaskNotifyGive(hearer);
+    greet();
     update_mode_watch();
     printf("\nREADY. Press BOOT once or say \"%s\", then ask something. (Ctrl+] to leave.)\n", hearing_wake_word());
     for (;;) {

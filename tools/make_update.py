@@ -1,4 +1,4 @@
-"""Makes a signed update with new words for the toy, to send from a phone.
+"""Makes a signed update with new words for the toy, which the app sends to her.
 
     python tools/make_update.py --add joke 'Why ...? Because ...!' [--add story '...'] [--key folder]
 
@@ -152,7 +152,7 @@ def main():
     out.write_bytes(file)
     for name, text in args.add:
         print(f"{name}: {text}")
-    print(f"\nupdate {number}: {out} ({len(file) / 1000:.0f} KB of {(room() + HEAD) / 1000:.0f} KB)\nSend this file to your phone.")
+    print(f"\nupdate {number}: {out} ({len(file) / 1000:.0f} KB of {(room() + HEAD) / 1000:.0f} KB)\nNext: copy this file into the app's folder, as assets/updates/jenny.update. The app sends it to the toy.")
 
 
 if __name__ == "__main__":
