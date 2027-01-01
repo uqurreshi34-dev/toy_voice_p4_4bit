@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: python -m pip install "numpy>=2.0" "cryptography>=42"
+      - run: python -m pip install "numpy>=2.0" "cryptography>=42" "segno>=1.6"
 
       - name: Generated files are up to date
         run: |
@@ -47,6 +47,9 @@ jobs:
         run: |
           gcc -O2 -Wall -Imain tests/test_brain.c main/brain.c -lm -o /tmp/brain_test
           /tmp/brain_test knowledge/jenny.brain main/check.txt
+
+      - name: The toy knows the name and password on its sticker
+        run: python tests/test_label.py
 
       - name: New words from a phone can do no harm
         env:

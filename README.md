@@ -51,10 +51,14 @@ same. Then run the brain test and flash.
 
 Once, before the first build: `python tools/make_key.py`. The secret half of the key stays outside the project; keep a copy of it.
 
+Once for each toy: `python tools/make_sticker.py COM9`. It gives the toy the name and password of its own Wi-Fi and shows its
+sticker, a square code which the Jenny app scans. Run it again to see the same sticker again.
+
     python tools/make_update.py --add joke 'Why ...? Because ...!'
 
-Send `updates/jenny_1.update` to the phone. Hold the talk button for 10 seconds: the toy starts its update mode (`update/`)
-and makes its own Wi-Fi, without internet. Join it, open the page it shows, choose the file and send it. She keeps what
+Put `updates/jenny_1.update` in the app (`assets/updates/jenny.update`). Hold the talk button for 3 seconds: the toy starts its
+update mode (`update/`) and makes its own Wi-Fi, without internet. The app joins it and sends the file. Without the app: join
+the Wi-Fi, open the page it shows, choose the file and send it. After a minute without a phone she is the toy again. She keeps what
 she had unless the update is signed with our key, is newer, and her brain opens with it. The words arrive in one of two
 places in the flash by turns, so a loss of power never leaves her without words. An update holds words only: new skills
 need a new program.
@@ -68,7 +72,7 @@ Put it in `knowledge/say_as.txt` as `written = said`, such as `dino = dyno`. Jok
 
 ## Checks
 
-GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c`, `tests/test_update.py` and the build on every push and every pull
+GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c`, `tests/test_update.py`, `tests/test_label.py` and the build on every push and every pull
 request. Speed, memory, microphone and speaker need the board.
 
 ## Licences

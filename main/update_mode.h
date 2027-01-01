@@ -3,7 +3,7 @@
 #pragma once
 #include <stdbool.h>
 
-#define UPDATE_HOLD_MS 10000
+#define UPDATE_HOLD_MS 3000   // a press to talk is over long before; the toy itself gets a button of its own for this
 #define UPDATE_SAYS "Okay! I am ready to learn something new. A grown-up can send it to me now."
 
 void update_mode_watch(void);   // from now on it watches the button. After button_init

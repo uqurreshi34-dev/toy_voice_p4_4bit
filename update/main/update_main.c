@@ -11,7 +11,8 @@
 #include "nvs_flash.h"
 #include "receive.h"
 
-#define WAIT_S 300         // for a phone that does nothing
+#define NOBODY_S 60        // no phone on its Wi-Fi
+#define WAIT_S 300         // a phone that is on it and does nothing
 #define LONGEST_S 900      // whatever happens
 #define GOODBYE_MS 2000    // the phone gets its answer before the Wi-Fi goes
 
@@ -41,11 +42,14 @@ void app_main(void)
         be_the_toy_again("the Wi-Fi did not start");
     }
     const int64_t began = esp_timer_get_time();
+    int64_t alone = began;     // since when there is no phone
     const char *why = NULL;
     while (!why) {
         vTaskDelay(pdMS_TO_TICKS(200));
         const int64_t now = esp_timer_get_time(), last = receive_last_us() > began ? receive_last_us() : began;
+        if (hotspot_joined()) alone = now;
         if (receive_done()) why = "done";
+        else if (now - alone > NOBODY_S * 1000000LL) why = "no phone came";
         else if (now - last > WAIT_S * 1000000LL) why = "nobody sent anything";
         else if (now - began > LONGEST_S * 1000000LL) why = "the time is up";
     }

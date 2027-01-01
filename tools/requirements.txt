@@ -5,3 +5,4 @@ onnxruntime>=1.23
 onnxsim>=0.6
 soundfile>=0.12
 pytest>=8
+segno>=1.6
