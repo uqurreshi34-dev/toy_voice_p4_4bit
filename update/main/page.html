@@ -1,80 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teach Jenny something new</title>
+<title>Hello, I'm Jenny</title>
 <link rel="icon" href="data:,">
 <style>
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;box-sizing:border-box;font:20px/1.5 system-ui,sans-serif;text-align:center;background:#fff8ec;color:#3b2a4a}
-h1{margin:0;font-size:32px;line-height:1.2}
-p{margin:0;max-width:22em}
-section{display:flex;flex-direction:column;align-items:center;gap:20px;width:100%}
-[hidden]{display:none}
-button,label{font:inherit;font-weight:600;padding:16px 28px;border:2px solid #6b3fa0;border-radius:16px;background:#6b3fa0;color:#fff;box-sizing:border-box;width:100%;max-width:18em;cursor:pointer}
-label{background:none;color:#6b3fa0;overflow-wrap:anywhere}
-input{position:absolute;opacity:0;width:1px;height:1px}
-input:focus-visible+label,button:focus-visible{outline:3px solid #3b2a4a;outline-offset:3px}
-button:disabled{background:#756a80;border-color:#756a80}
-code{font-size:24px;font-weight:600;user-select:all;-webkit-user-select:all}
+body{margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;padding:24px;box-sizing:border-box;font:20px/1.5 system-ui,sans-serif;text-align:center;background:#eaf2fb;color:#1b2340}
+h1,p{margin:0;max-width:22em}
+@media (prefers-color-scheme:dark){body{background:#12172b;color:#f2f4ff}}
 </style>
-</head>
-<body>
-<h1>Teach Jenny something new</h1>
-<section id="popup" hidden>
-<p>This small window can't pick files. Chrome can.</p>
-<button id="chrome">Open in Chrome</button>
-<p id="byhand" hidden>If Chrome did not open, open it yourself and type<br><code id="address"></code><br>Stay on this Wi-Fi if your phone asks.</p>
-</section>
-<section id="send">
-<input type="file" id="file"><label for="file" id="name">Choose the update file</label>
-<button id="go" disabled>Send it to Jenny</button>
-</section>
-<p id="say" role="status"></p>
-<script>
-const $ = id => document.getElementById(id);
-const popup = /; wv\)/.test(navigator.userAgent);  // the phone's own sign-in window, not a real browser
-$('popup').hidden = !popup;
-$('send').hidden = popup;
-$('address').textContent = location.origin;
-
-$('chrome').onclick = async () => {
-  try { await fetch('/browser', {method: 'POST'}); } catch {}
-  const frame = document.createElement('iframe');  // where the window does not allow it, only this frame fails
-  frame.hidden = true;
-  frame.src = 'intent://' + location.host + '/#Intent;scheme=http;package=com.android.chrome;end';
-  document.body.append(frame);
-  setTimeout(() => { $('byhand').hidden = false; }, 1500);
-};
-
-$('file').onchange = () => {
-  const file = $('file').files[0];
-  $('name').textContent = file ? file.name : 'Choose the update file';
-  $('go').disabled = !file;
-  $('say').textContent = '';
-};
-
-$('go').onclick = async () => {
-  $('go').disabled = $('file').disabled = true;
-  $('say').textContent = 'Sending. Please keep this page open.';
-  let words;
-  try {
-    const file = $('file').files[0];
-    // A quick look, for a photo picked by mistake. The toy checks everything itself.
-    if (await file.slice(0, 4).text() !== 'JUP1') throw 'This is not an update for the toy. Please pick another file.';
-    const answer = await fetch('/update', {method: 'POST', body: file});
-    words = await answer.text();
-    if (answer.ok) {
-      $('send').hidden = true;
-      $('say').textContent = 'Jenny has learned it! She is starting again now. In about half a minute you can talk to her, and your phone can go back to its own Wi-Fi.';
-      return;
-    }
-  } catch (why) {
-    words = typeof why === 'string' ? why : 'That did not reach her. Are you still on her Wi-Fi?';
-  }
-  $('say').textContent = words;
-  $('go').disabled = $('file').disabled = false;
-};
-</script>
-</body>
+<h1>Hello, I'm Jenny!</h1>
+<p>To teach me something new, please open the Jenny app on your phone.</p>
 </html>

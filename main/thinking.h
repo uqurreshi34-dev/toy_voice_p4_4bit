@@ -9,9 +9,9 @@ void thinking_check(void);                // the sentences in check.txt: the sam
 // THINKING_IGNORED: it was no answer, and her question still stands.
 #define THINKING_IGNORED (-1)
 int thinking_answer(const char *said, bool answer, bool far);
-bool thinking_next(int which, char *to, size_t size);  // what she will say when next asked for a riddle, a joke ...: 0, 1, 2; false: no more
+bool thinking_next(int which, char *to, size_t size);  // what she will say when next asked for a joke, a story ...: 0, 1, 2; false: no more
 const char *thinking_name(void);   // the toy's own name
-void thinking_learned(char *to, size_t size);  // what the last update brought, to ask her for: a joke or a story
+void thinking_learned(char *to, size_t size);  // how to ask for something from the pack that came last: a joke about dinosaurs
 const char *thinking_reply(void);  // what she says to that, NULL: nothing
 double thinking_speed(void);       // how fast she speaks: the brain pack's voice_speed, 1 is her own pace
 bool thinking_worried(void);  // she has just asked whether the child is okay: even a very quiet answer counts

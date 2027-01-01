@@ -1,0 +1,26 @@
+topic: dinosaurs
+number: 1
+revision: 1
+says: dinosaur
+about: dinosaurs
+heard: dino, t rex, tyrannosaurus, tyrannosaurus rex, triceratops, stegosaurus, diplodocus, velociraptor, raptor
+
+[joke]
+What do you call a dinosaur with only one eye? A do you think he saw us!
+Why did the dinosaur cross the road? Because there were no chickens yet!
+What do you call a dinosaur that never gives up? A try, try, try ceratops!
+What should you do when you find a dinosaur in your bed? Find somewhere else to sleep!
+What do dinosaurs have on their bathroom floor? Rep tiles!
+What do you say when you invite a dinosaur to your house? Tea, Rex?
+
+[story]
+Once upon a time there was a little dinosaur called Dot, who had the longest neck in the valley. She kept bumping it on the trees, and she wished it was short. One day a baby bird fell out of its nest, high up in the tallest tree. Nobody could reach it. Nobody but Dot! Up, up, up went her neck, and she put the baby back. After that, Dot loved her long, long neck. The end.
+Once upon a time a big Tyrannosaurus Rex called Roary had a secret. He was scared of the dark. One night he heard a tiny voice. It was a little mouse, and she was scared of the dark too. So they sat close together and counted the stars. One, two, three. And before they got to ten, they were both fast asleep. The end.
+
+[fun_fact]
+Did you know that the word dinosaur means terrible lizard?
+Did you know that Stegosaurus was as big as a bus, but its brain was only about as big as a lime?
+Did you know that birds are living dinosaurs? So there may be a tiny dinosaur in your garden right now!
+Did you know that baby dinosaurs hatched out of eggs?
+Did you know that Ankylosaurus had a heavy club at the end of its tail?
+Did you know that Tyrannosaurus Rex lived closer in time to us than to Stegosaurus?

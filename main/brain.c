@@ -3,13 +3,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "topic.h"
 
 /* ---- the pack ---------------------------------------------------------------------------------------------- */
-enum { S_STR, S_INFO, S_SAME, S_RWORD, S_RPROG, S_RULE, S_ROUTE, S_SET, S_LINE, S_QUEST, S_QID, S_QWORD, S_ANIMAL, S_RIDDLE, S_RIGHT, S_OWN, S_OWNER, S_VOCAB, S_MODEL, S_WEIGHT, S_COUNT };
+enum { S_STR, S_INFO, S_SAME, S_RWORD, S_RPROG, S_RULE, S_ROUTE, S_SET, S_LINE, S_QUEST, S_QID, S_QWORD, S_ANIMAL, S_OWN, S_OWNER, S_VOCAB, S_MODEL, S_WEIGHT, S_COUNT };
 enum { P_ANY, P_WORD, P_SPLIT, P_JUMP, P_END };
-enum { DO_SAY, DO_STOP, DO_FACTS, DO_MATHS, DO_SPELLING, DO_TIME, DO_DATE, DO_DICE, DO_COIN, DO_ANIMAL, DO_RIDDLE, DO_REPEAT, DO_LOUDER, DO_QUIETER, DO_YES, DO_NO, DO_COUNT };
+enum { DO_SAY, DO_STOP, DO_FACTS, DO_MATHS, DO_SPELLING, DO_TIME, DO_DATE, DO_DICE, DO_COIN, DO_ANIMAL, DO_UNUSED, DO_REPEAT, DO_LOUDER, DO_QUIETER, DO_YES, DO_NO, DO_COUNT };
 enum { L_ASK, L_ARE_YOU_OK, L_UNSURE, L_UNSURE_AGAIN, L_FACT_UNKNOWN, L_NO, L_YES, L_NOTHING, L_LOUDER, L_LOUDEST, L_QUIETER, L_QUIETEST, L_NO_CLOCK, L_TIME, L_DATE, L_DICE, L_COIN,
-       L_MATHS, L_MATHS_UNKNOWN, L_ZERO, L_SPELLING, L_SPELLING_UNKNOWN, L_ANIMAL, L_ANIMAL_UNKNOWN, L_RIDDLE, L_RIDDLE_RIGHT, L_RIDDLE_ALSO, L_RIDDLE_WRONG, L_RIDDLE_GIVE_UP, L_ABOUT_UNKNOWN, L_COUNT };   /* same order as tools/make_pack.py */
+       L_MATHS, L_MATHS_UNKNOWN, L_ZERO, L_SPELLING, L_SPELLING_UNKNOWN, L_ANIMAL, L_ANIMAL_UNKNOWN, L_ABOUT_UNKNOWN, L_ONLY, L_KNOWS, L_COUNT };   /* same order as in tools/make_defaults.py */
 typedef struct { uint32_t off, len, intent; } rule_t;
 typedef struct { uint32_t what, name, label; float sure; } route_t;
 typedef struct { uint32_t first, count; } set_t;
@@ -17,7 +18,6 @@ typedef struct { uint32_t text, answer; } pair_t;
 typedef struct { uint32_t word, asks; float weight; } qword_t;           /* the first is any word no fact has */
 typedef struct { uint32_t first, count, answer; } quest_t;
 typedef struct { uint32_t lo, hi; } owner_t;                          /* which intents' examples use a word: a bit each */
-typedef struct { uint32_t ask, first, count; } riddle_t;              /* the first answer is the toy's own */
 typedef struct { uint32_t dim, layers, heads, maxlen, vocab, intents, unk, cls; float sure, maybe, fact, sure_fact, worry, sure_alone; uint32_t answer_words; } model_t;
 
 #define AT(type, s) ((const type *)b->sec[s].at)
@@ -52,7 +52,7 @@ const char *brain_open(brain_t *b, const void *pack, size_t size, const brain_ho
     if (b->sec[S_MODEL].len < sizeof *m || !b->sec[S_STR].len || str(b, 0)[b->sec[S_STR].len - 1]) return "the pack is damaged";
     if (!m->heads || m->dim > BRAIN_MAX_DIM || m->dim % m->heads || m->maxlen > BRAIN_MAX_TOKENS || m->intents > BRAIN_MAX_INTENTS || m->intents != (uint32_t)N(route_t, S_ROUTE)
         || m->vocab != (uint32_t)N(uint32_t, S_VOCAB) || m->unk >= m->vocab || m->cls >= m->vocab || weights_size(m) != b->sec[S_WEIGHT].len) return "the pack's model does not fit the engine";
-    if (N(set_t, S_SET) != (int)m->intents + L_COUNT || N(set_t, S_SET) > BRAIN_MAX_SETS) return "the pack's replies do not fit the engine";
+    if (N(set_t, S_SET) != (int)m->intents + L_COUNT || N(set_t, S_SET) > BRAIN_MAX_SETS || N(uint32_t, S_LINE) > BRAIN_MAX_LINES) return "the pack's replies do not fit the engine";
     for (int i = 0; i < N(set_t, S_SET); i++) { set_t s = AT(set_t, S_SET)[i]; if (s.first > (uint32_t)N(uint32_t, S_LINE) || s.count > N(uint32_t, S_LINE) - s.first || (i >= (int)m->intents && !s.count)) return "the pack's replies do not fit the engine"; }
     for (int i = 0; i < N(rule_t, S_RULE); i++) {
         rule_t r = AT(rule_t, S_RULE)[i]; uint32_t n = N(uint32_t, S_RPROG); const uint32_t *g = AT(uint32_t, S_RPROG);
@@ -61,18 +61,13 @@ const char *brain_open(brain_t *b, const void *pack, size_t size, const brain_ho
     }
     if (N(uint32_t, S_OWN) != N(owner_t, S_OWNER)) return "the pack is damaged";
     for (int i = 0; i < N(route_t, S_ROUTE); i++) if (AT(route_t, S_ROUTE)[i].what >= DO_COUNT) return "the pack needs a skill this engine does not have";
-    for (int i = 0; i < N(riddle_t, S_RIDDLE); i++) { riddle_t r = AT(riddle_t, S_RIDDLE)[i]; if (!r.count || r.first > (uint32_t)N(pair_t, S_RIGHT) || r.count > N(pair_t, S_RIGHT) - r.first) return "a riddle in the pack is damaged"; }
     for (int i = 0; i < N(quest_t, S_QUEST); i++) { quest_t q = AT(quest_t, S_QUEST)[i]; if (q.first > (uint32_t)N(uint32_t, S_QID) || q.count > N(uint32_t, S_QID) - q.first) return "a fact in the pack is damaged"; }
     for (int i = 0; i < N(uint32_t, S_QID); i++) if (AT(uint32_t, S_QID)[i] >= (uint32_t)N(qword_t, S_QWORD)) return "a fact in the pack is damaged";
     if (host) b->host = *host;
-    b->p = p; b->size = h[1]; b->seed = 2463534242u; b->ask = b->riddle = -1;
-    for (const char *f = brain_info(b, "fresh"); f && *f; f += strcspn(f, ","), f += strspn(f, ", ")) {   /* joke 14, story 4: lines from there on are new */
-        const size_t l = strcspn(f, " ,"); const int from = atoi(f + l);
-        for (int k = 0; k < N(route_t, S_ROUTE); k++) { const char *name = str(b, AT(route_t, S_ROUTE)[k].name); if (strlen(name) == l && !memcmp(name, f, l) && from > 0 && from < 32) b->fresh[k] = ~0u << from; }
-    }
+    b->p = p; b->size = h[1]; b->seed = 2463534242u; b->ask = -1;
     return NULL;
 }
-void brain_forget(brain_t *b) { b->ask = b->riddle = -1; b->unsure = b->worried = 0; }
+void brain_forget(brain_t *b) { b->ask = -1; b->unsure = b->worried = 0; }
 const char *brain_info(const brain_t *b, const char *key) {
     for (int i = 0; i < N(pair_t, S_INFO); i++) if (!strcmp(str(b, AT(pair_t, S_INFO)[i].text), key)) return str(b, AT(pair_t, S_INFO)[i].answer);
     return NULL;
@@ -124,17 +119,11 @@ static int match(const brain_t *b, int j, const char *p) {                /* how
     return j - from;
 }
 static int has(const brain_t *b, const char *phrase) { for (int i = 0, n; i < b->nw; i++) if ((n = match(b, i, phrase))) return n; return 0; }
-static int one_of(const brain_t *b, const char *list, int start) {        /* phrases with commas between; start = only at the beginning */
-    while (list && *list) { int n = start ? match(b, 0, list) : has(b, list); if (n) return n; list += strcspn(list, ","); list += strspn(list, ", "); }
-    return 0;
-}
 static int listed(const char *list, const char *w) {                      /* is w one of the words of list? */
     size_t l = strlen(w);
     for (const char *p = list; l && *p; p += strspn(p, " ")) { size_t n = strcspn(p, " "); if (n == l && !memcmp(p, w, l)) return 1; p += n; }
     return 0;
 }
-static int gives_up(const brain_t *b) { int n = one_of(b, brain_info(b, "give_up"), 0); return n && b->nw <= n + 4; }
-
 /* ---- 1. rules: every path is followed at once, so a rule takes the same small time whatever is said ----------- */
 static void reach(const uint32_t *g, int len, uint8_t *on, int pc) {
     int st[BRAIN_MAX_PROG], n = 0; st[n++] = pc;
@@ -252,41 +241,111 @@ static int think(brain_t *b) {
 
 /* ---- 4. replies ------------------------------------------------------------------------------------------------ */
 static void put(brain_t *b, const char *s, int n) { size_t l = strlen(b->out); if (n < 0) n = strlen(s); if (n > (int)(sizeof b->out - 1 - l)) n = sizeof b->out - 1 - l; memcpy(b->out + l, s, n); b->out[l + n] = 0; }
-static int lines(const brain_t *b, int set) { uint32_t n = AT(set_t, S_SET)[set].count; return n > 32 ? 32 : (int)n; }
-static const char *line(const brain_t *b, int set, int i) { return str(b, AT(uint32_t, S_LINE)[AT(set_t, S_SET)[set].first + i]); }
-static int choose(brain_t *b, uint32_t of, uint32_t *used, uint32_t fresh, int next) {   /* one of these (a bit each), not used since the others were, the fresh ones first; next: the one already chosen + 1 */
-    if (!(of & ~*used)) *used &= ~of;
-    of &= ~*used;
-    if (of & fresh) of &= fresh;
-    if (next && of >> (next - 1) & 1) return next - 1;
-    int left = 0, i = 0;
-    for (uint32_t m = of; m; m &= m - 1) left++;
-    int k = rnd(b, left);
-    for (;; i++) if (of >> i & 1 && !k--) return i;
+/* A line is a number: her own ones first, as in the pack she was made with, then those that packs brought. */
+static int own_lines(const brain_t *b) { return N(uint32_t, S_LINE); }
+static const char *line(const brain_t *b, int l) { return l < own_lines(b) ? str(b, AT(uint32_t, S_LINE)[l]) : b->more[l - own_lines(b)].text; }
+static int pack_of(const brain_t *b, int l) { return l < own_lines(b) ? -1 : b->more[l - own_lines(b)].pack; }
+static int more_line(const brain_t *b, int one_up) { return one_up ? own_lines(b) + one_up - 1 : -1; }
+static int first_line(const brain_t *b, int set) { const set_t s = AT(set_t, S_SET)[set]; return s.count ? (int)s.first : more_line(b, b->first[set]); }      /* -1: none */
+static int next_line(const brain_t *b, int set, int l) {
+    if (l >= own_lines(b)) return more_line(b, b->more[l - own_lines(b)].next);
+    const set_t s = AT(set_t, S_SET)[set];
+    return l + 1 < (int)(s.first + s.count) ? l + 1 : more_line(b, b->first[set]);
 }
-static void fill(brain_t *b, int set, int i, const char *x, const char *y) {
+static int bit(const uint32_t *m, int l) { return m[l >> 5] >> (l & 31) & 1; }
+static void set_bit(uint32_t *m, int l) { m[l >> 5] |= 1u << (l & 31); }
+static int choose(brain_t *b, int set, const uint32_t *of) {              /* a line that has not been said since the others were. Packs come before her own ones. of: only these, or NULL */
+    int left[2] = {0, 0};
+    for (int again = 0; again < 2 && !left[0] && !left[1]; again++) {
+        for (int l = first_line(b, set); l >= 0; l = next_line(b, set, l)) {
+            if (of && !bit(of, l)) continue;
+            if (again) b->used[l >> 5] &= ~(1u << (l & 31));               /* all of them were said: from the start again */
+            if (!bit(b->used, l)) left[pack_of(b, l) >= 0]++;
+        }
+    }
+    const int packs = left[1] > 0, ready = b->next[set] - 1; int k = rnd(b, left[packs]), found = first_line(b, set);
+    if (ready >= 0 && (!of || bit(of, ready)) && !bit(b->used, ready) && (pack_of(b, ready) >= 0) == packs) return ready;
+    for (int l = found; l >= 0; l = next_line(b, set, l)) if ((!of || bit(of, l)) && !bit(b->used, l) && (pack_of(b, l) >= 0) == packs && !k--) return l;
+    return found;
+}
+static void fill(brain_t *b, int l, const char *x, const char *y) {
     b->out[0] = 0;
-    for (const char *s = line(b, set, i); *s;) {
-        size_t l = strcspn(s, "{"); put(b, s, l); s += l;
+    for (const char *s = line(b, l); *s;) {
+        size_t n = strcspn(s, "{"); put(b, s, n); s += n;
         const char *v = !strncmp(s, "{x}", 3) ? x : !strncmp(s, "{y}", 3) ? y : NULL;
         if (v) { size_t at = strlen(b->out); put(b, v, -1); if ((!at || (at > 1 && strchr(".!?", b->out[at - 2]))) && b->out[at] >= 'a' && b->out[at] <= 'z') b->out[at] -= 32; s += 3; }   /* a capital at the start of a sentence */
         else if (*s) put(b, s++, 1);
     }
 }
-static void say_one(brain_t *b, int set, uint32_t of, const char *x, const char *y) {     /* one of these lines (a bit each) */
-    const int i = choose(b, of, &b->used[set], b->fresh[set], b->next[set]);
-    b->used[set] |= 1u << i;
-    if (b->next[set] == i + 1) b->next[set] = 0;
-    fill(b, set, i, x, y);
+static void say_one(brain_t *b, int set, const uint32_t *of, const char *x, const char *y) {     /* one of these lines */
+    const int l = choose(b, set, of);
+    set_bit(b->used, l);
+    if (b->next[set] == l + 1) b->next[set] = 0;
+    fill(b, l, x, y);
 }
-static uint32_t all_lines(const brain_t *b, int set) { return ~0u >> (32 - lines(b, set)); }
-static void say2(brain_t *b, int set, const char *x, const char *y) { say_one(b, set, all_lines(b, set), x, y); }
+static void say2(brain_t *b, int set, const char *x, const char *y) { say_one(b, set, NULL, x, y); }
 static void say(brain_t *b, int set, const char *x) { say2(b, set, x, NULL); }
 static void own(brain_t *b, int line, const char *x) { say(b, AT(model_t, S_MODEL)->intents + line, x); }
+static void own2(brain_t *b, int line, const char *x, const char *y) { say2(b, AT(model_t, S_MODEL)->intents + line, x, y); }
+
+/* ---- packs --------------------------------------------------------------------------------------------------------- */
+static int set_called(const brain_t *b, const char *name, size_t n) {      /* the set of an intent, or -1 */
+    for (int k = 0; k < N(route_t, S_ROUTE); k++) { const char *s = str(b, AT(route_t, S_ROUTE)[k].name); if (strlen(s) == n && !memcmp(s, name, n)) return k; }
+    return -1;
+}
+static int can_bring(const brain_t *b, int set) { const char *may = brain_info(b, "about"); return may && listed(may, str(b, AT(route_t, S_ROUTE)[set].name)); }
+const char *brain_add(brain_t *b, const char *pack, size_t size) {
+    size_t at = 0, lines = 0; const char *text; int set = -1; const int p = b->packs;
+    if (p == BRAIN_MAX_PACKS) return "she has too many packs";
+    if (!topic_good(pack, size)) return "the pack cannot be read";
+    while (topic_next(pack, size, &at, &text) == TOPIC_LINE || at < size) lines++;
+    if (b->mores + lines + own_lines(b) > BRAIN_MAX_LINES) return "there is too much in the pack";
+    b->pack[p].heard = NULL; at = 0;
+    for (TopicPart part; (part = topic_next(pack, size, &at, &text)) != TOPIC_END;) {
+        if (part == TOPIC_SAYS) b->pack[p].says = text;
+        else if (part == TOPIC_ABOUT) b->pack[p].about = text;
+        else if (part == TOPIC_HEARD) b->pack[p].heard = text;
+        else if (part == TOPIC_LIST) { set = set_called(b, text, strlen(text)); if (set >= 0 && !can_bring(b, set)) set = -1; }   /* a list she does not know is left out */
+        else if (set >= 0) {
+            b->more[b->mores].text = text; b->more[b->mores].next = 0; b->more[b->mores++].pack = p;
+            if (b->last_of[set]) b->more[b->last_of[set] - 1].next = b->mores; else b->first[set] = b->mores;
+            b->last_of[set] = b->mores; b->packs_of[set] |= 1u << p;
+        }
+    }
+    b->packs++;
+    return NULL;
+}
+static size_t join(char *to, size_t size, size_t at, const char *s) { const int n = at < size ? snprintf(to + at, size - at, "%s", s) : 0; return at + (n > 0 ? n : 0); }
+static void name_packs(const brain_t *b, uint32_t which, int about, char *to, size_t size) {     /* cat, dinosaur and unicorn; about: cats, dinosaurs and unicorns */
+    size_t at = 0; to[0] = 0; which &= (1u << b->packs) - 1;
+    for (int p = 0; p < b->packs; p++) {
+        if (!(which >> p & 1)) continue;
+        which &= ~(1u << p);
+        if (at) at = join(to, size, at, which ? ", " : " and ");
+        at = join(to, size, at, about ? b->pack[p].about : b->pack[p].says);
+    }
+}
+void brain_invite(const brain_t *b, int which, char *to, size_t size) {
+    if (size) *to = 0;
+    for (const char *may = brain_info(b, "about"); which >= 0 && which < b->packs && may && *may; may += strcspn(may, " "), may += strspn(may, " ")) {
+        const int set = set_called(b, may, strcspn(may, " "));
+        if (set < 0 || !(b->packs_of[set] >> which & 1)) continue;
+        snprintf(to, size, "%s about %s", str(b, AT(route_t, S_ROUTE)[set].label), b->pack[which].about);
+        return;
+    }
+}
+static uint32_t packs_said(const brain_t *b, uint32_t *word) {            /* which packs were named; word: and by which words, NULL: never mind */
+    uint32_t all = 0;
+    for (int p = 0; p < b->packs; p++) {
+        const char *names[] = {b->pack[p].says, b->pack[p].about, b->pack[p].heard};
+        for (int i = 0; i < 3; i++) for (const char *s = names[i]; s && *s; s += strcspn(s, ","), s += strspn(s, ", "))
+            for (int j = 0, n; j < b->nw; j++) if ((n = match(b, j, s))) { all |= 1u << p; if (word) while (n) word[j + --n] |= 1u << p; }
+    }
+    return all;
+}
 
 static int asks(const brain_t *b) {                                      /* does the reply end with a question? 'Did you know...?' is not one */
     size_t l = strlen(b->out), i;
-    if (b->riddle >= 0) return 1;
     if (!l || b->out[l - 1] != '?') return 0;
     for (i = l - 1; i > 0 && !strchr(".!?", b->out[i - 1]); i--) {}
     while (b->out[i] == ' ') i++;
@@ -534,33 +593,6 @@ static void animal(brain_t *b) {
     if (has(b, "a") || has(b, "the")) if (!has(b, "an animal") && !has(b, "animal noise") && !has(b, "animal sound")) { own(b, L_ANIMAL_UNKNOWN, NULL); return; }
     own(b, L_ANIMAL, str(b, AT(pair_t, S_ANIMAL)[rnd(b, N(pair_t, S_ANIMAL))].answer));
 }
-/* A go that is not one of the answers, but sounds like one: a child who says 'a clock' and is heard as 'oclock' was right.
-   The last words are taken together, as many as the answer has or one more, because the ear may cut words elsewhere.
-   Of all the answers she knows, the nearest must be this riddle's. How near: on children's misheard words this forgives
-   one small slip in a short word, and next to no other word passes. Returns which answer it is, or -1. */
-#define NEAR_ENOUGH .17f
-static int sounds_right(const brain_t *b, const riddle_t *r) {
-    int best = -1; float least = NEAR_ENOUGH;
-    for (int k = 0; k < N(pair_t, S_RIGHT); k++) {
-        const char *p = str(b, AT(pair_t, S_RIGHT)[k].text); char want[24], said[24]; size_t n = 0; int words = 1;
-        for (; *p && n < sizeof want - 1; p++) { if (*p == ' ') words++; else want[n++] = *p; }
-        want[n] = 0;
-        if (*p) continue;
-        for (int from = b->nw - 1; from >= 0 && from >= b->nw - words - 1; from--) {
-            size_t l = 0; int fits = 1;
-            for (int i = from; i < b->nw && fits; i++) { const size_t m = strlen(b->w[i]); fits = l + m < sizeof said; if (fits) memcpy(said + l, b->w[i], m + 1), l += m; }
-            const float f = fits ? unlike(said, want) : 1;
-            if (f < least || (f == least && best < 0)) least = f, best = k;
-        }
-    }
-    return best >= (int)r->first && best < (int)(r->first + r->count) ? best - (int)r->first : -1;
-}
-static int choose_riddle(brain_t *b) { const int n = N(riddle_t, S_RIDDLE); return choose(b, ~0u >> (n < 32 ? 32 - n : 0), &b->riddles_used, 0, b->next_riddle); }
-static void riddle(brain_t *b) {
-    const int i = choose_riddle(b);
-    b->riddles_used |= 1u << i; b->next_riddle = 0; b->riddle = i; own(b, L_RIDDLE, str(b, AT(riddle_t, S_RIDDLE)[i].ask));
-}
-
 /* ---- facts: a checked answer when the question is really the same one, never a guess ------------------------------- */
 static int fact_word(const brain_t *b, const char *w) {                   /* dog and dogs count as one; 0 = no fact has it */
     char one[40]; size_t l = strlen(w), k = stem(w, l); const qword_t *q = AT(qword_t, S_QWORD);
@@ -594,11 +626,6 @@ static int tells(const brain_t *b, const char *w, int intent) {           /* is 
     return 0;
 }
 static int own_word(const brain_t *b, int intent) { for (int i = 0; i < b->nw; i++) if (tells(b, b->w[i], intent)) return 1; return 0; }
-static int by_name(const brain_t *b, int intent) {                        /* 'a story please' names what it wants; 'a book' does not */
-    const char *label = str(b, AT(route_t, S_ROUTE)[intent].label);
-    for (int i = 0; i < b->nw; i++) if (listed(label, b->w[i]) && tells(b, b->w[i], intent)) return 1;
-    return 0;
-}
 /* ---- what a joke or a fact should be about ----------------------------------------------------------------------------- */
 static int mentions(const char *s, const char *w) {                       /* is w a word of this text? Capitals and dog or dogs do not matter */
     const size_t n = stem(w, strlen(w));
@@ -612,25 +639,45 @@ static int mentions(const char *s, const char *w) {                       /* is 
     }
     return 0;
 }
-static void say_about(brain_t *b, int intent) {                           /* 'a fact about dinosaurs' gets one about dinosaurs, or hears that she has none */
-    const char *name = str(b, AT(route_t, S_ROUTE)[intent].name), *label = str(b, AT(route_t, S_ROUTE)[intent].label), *no_topic = brain_info(b, "no_topic"), *may = brain_info(b, "about");
-    if (!may || !listed(may, name)) { say(b, intent, NULL); return; }
-    int from = 0, asked = 0, topics = 0, n = lines(b, intent), most = 0; uint32_t best = 0;
-    for (int i = 0; i < b->nw; i++) if (!strcmp(b->w[i], "about")) from = i + 1, asked = 1;
-    const char *topic[BRAIN_MAX_WORDS];
-    for (int i = from; i < b->nw; i++) {
-        const char *w = b->w[i];
-        if (listed(brain_info(b, "small_words"), w) || listed(label, w) || (no_topic && listed(no_topic, w))) continue;
-        int in = 0; for (int k = 0; k < n; k++) in += mentions(line(b, intent, k), w);
-        if (in * 3 > n && n > 3) continue;                                 /* a word most of them have says nothing about any of them */
-        topic[topics++] = w;
+static const char *many(const brain_t *b, const char *name) {             /* joke: jokes, fun_fact: facts */
+    const char *s = brain_info(b, "plurals"); const size_t n = strlen(name);
+    for (; s && *s; s += strcspn(s, ","), s += strspn(s, ", ")) if (!strncmp(s, name, n) && s[n] == ' ') return s + n + 1;
+    return NULL;
+}
+static void say_about(brain_t *b, int intent) {                           /* 'a fact about dinosaurs' gets one about dinosaurs, or hears what she has instead */
+    const char *name = str(b, AT(route_t, S_ROUTE)[intent].name), *label = str(b, AT(route_t, S_ROUTE)[intent].label), *no_topic = brain_info(b, "no_topic"), *plural = many(b, name);
+    if (!can_bring(b, intent)) {
+        say(b, intent, NULL);
+        const char *tells = brain_info(b, "tells_packs");
+        if (b->packs && tells && listed(tells, name)) {                    /* 'what can you do?' */
+            char mine[BRAIN_REPLY], names[400]; strcpy(mine, b->out); name_packs(b, ~0u, 1, names, sizeof names); own(b, L_KNOWS, names);
+            if (strlen(mine) + 1 + strlen(b->out) < sizeof b->out) { strcat(strcat(b->out, " "), mine); } else strcpy(b->out, mine);
+        }
+        return;
     }
-    for (int k = 0; k < n; k++) {
-        int hits = 0; for (int i = 0; i < topics; i++) hits += mentions(line(b, intent, k), topic[i]);
-        if (hits > most) most = hits, best = 0;
-        if (hits && hits == most) best |= 1u << k;
+    uint32_t of_pack[BRAIN_MAX_WORDS] = {0}, in_pack[BRAIN_MAX_WORDS]; packs_said(b, of_pack);
+    int from = 0, named = 0, topics = 0, all = 0, most = 0; const char *topic[BRAIN_MAX_WORDS];
+    char kinds[40]; const size_t k = plural ? strcspn(plural, ",") : 0; snprintf(kinds, sizeof kinds, "%.*s", k < sizeof kinds ? (int)k : 0, plural ? plural : "");
+    for (int i = 0; i < b->nw; i++) if (!strcmp(b->w[i], "about")) from = i + 1, named = 1;
+    for (int l = first_line(b, intent); l >= 0; l = next_line(b, intent, l)) all++;
+    for (int i = from, before = -1; i < b->nw; i++) {
+        const char *w = b->w[i]; const int small = listed(brain_info(b, "small_words"), w) || (no_topic && listed(no_topic, w));
+        if ((listed(label, w) && !small) || !strcmp(w, kinds)) { if (before == i - 1 && before >= 0) named = 1; continue; }   /* 'a dog joke' */
+        if (!of_pack[i]) {
+            if (small) continue;
+            int in = 0; for (int l = first_line(b, intent); l >= 0; l = next_line(b, intent, l)) in += mentions(line(b, l), w);
+            if (in * 3 > all && all > 3) continue;                         /* a word most of them have says nothing about any of them */
+        }
+        in_pack[topics] = of_pack[i]; topic[topics++] = w; before = i;
     }
-    if (best) { say_one(b, intent, best, NULL, NULL); return; }
+    memset(b->of, 0, sizeof b->of);
+    for (int pass = 0; pass < 2 && topics; pass++)                          /* first how well the best ones fit, then which they are */
+        for (int l = first_line(b, intent); l >= 0; l = next_line(b, intent, l)) {
+            const int p = pack_of(b, l); int hits = 0;
+            for (int i = 0; i < topics; i++) hits += (p >= 0 && in_pack[i] >> p & 1) || mentions(line(b, l), topic[i]);
+            if (!pass) { if (hits > most) most = hits; } else if (hits && hits == most) set_bit(b->of, l);
+        }
+    if (most) { say_one(b, intent, b->of, NULL, NULL); return; }
     const char *facts = brain_info(b, "about_facts");
     if (topics && facts && listed(facts, name)) {                          /* an answer she knows may be about it */
         const quest_t *Q = AT(quest_t, S_QUEST); const char *pick = NULL; uint32_t seen = 0;
@@ -641,31 +688,39 @@ static void say_about(brain_t *b, int intent) {                           /* 'a 
         }
         if (pick) { b->out[0] = 0; put(b, pick, -1); return; }
     }
-    if (!asked || !topics) { say(b, intent, NULL); return; }
+    if (!named || !topics) { say(b, intent, NULL); return; }
+    if (b->packs_of[intent] && kinds[0]) {                                 /* 'I only know cat and dinosaur jokes. Would you like one?' */
+        char names[400]; name_packs(b, b->packs_of[intent], 0, names, sizeof names);
+        own2(b, L_ONLY, names, kinds); b->ask = intent; return;
+    }
     char none[200]; own(b, L_ABOUT_UNKNOWN, NULL); snprintf(none, sizeof none, "%s", b->out);
     say(b, intent, NULL);
     size_t l = strlen(none), z = strlen(b->out);
     if (l + 1 + z < sizeof b->out) { memmove(b->out + l + 1, b->out, z + 1); memcpy(b->out, none, l); b->out[l] = ' '; }
 }
 int brain_next(brain_t *b, int which, char *to, size_t size) {
-    const char *asked = brain_info(b, "about"); int found = -1;
-    for (int k = 0; k < N(route_t, S_ROUTE) && N(riddle_t, S_RIDDLE); k++) if (AT(route_t, S_ROUTE)[k].what == DO_RIDDLE) found = k;
-    if (found >= 0 && which-- > 0) found = -1;                             /* a riddle first, then what the pack says children ask her to tell */
+    const char *asked = brain_info(b, "about"); int found = -1;           /* what the pack says children ask her to tell */
     for (; found < 0 && asked && *asked; asked += strcspn(asked, " "), asked += strspn(asked, " ")) {
         const size_t l = strcspn(asked, " ");
-        for (int k = 0; k < N(route_t, S_ROUTE) && found < 0; k++) { const char *name = str(b, AT(route_t, S_ROUTE)[k].name); if (strlen(name) == l && !memcmp(name, asked, l) && lines(b, k) && which-- == 0) found = k; }
+        for (int k = 0; k < N(route_t, S_ROUTE) && found < 0; k++) { const char *name = str(b, AT(route_t, S_ROUTE)[k].name); if (strlen(name) == l && !memcmp(name, asked, l) && first_line(b, k) >= 0 && which-- == 0) found = k; }
     }
     if (found < 0 || !size) return 0;
     char kept[BRAIN_REPLY]; memcpy(kept, b->out, sizeof kept);
-    const int is_riddle = AT(route_t, S_ROUTE)[found].what == DO_RIDDLE, set = is_riddle ? (int)AT(model_t, S_MODEL)->intents + L_RIDDLE : found;
-    if (is_riddle) b->next_riddle = choose_riddle(b) + 1;
-    const int i = choose(b, all_lines(b, set), &b->used[set], b->fresh[set], b->next[set]);
-    b->next[set] = i + 1;
-    fill(b, set, i, is_riddle ? str(b, AT(riddle_t, S_RIDDLE)[b->next_riddle - 1].ask) : NULL, NULL);
+    const int l = choose(b, found, NULL);
+    b->next[found] = l + 1;
+    fill(b, l, NULL, NULL);
     const int whole = strlen(b->out) < size;
     if (whole) strcpy(to, b->out);
     memcpy(b->out, kept, sizeof kept);
     return whole;
+}
+static int tell_me(brain_t *b) {                                           /* 'tell me about dinosaurs' is no question, and a pack may have something about them */
+    const char *facts = brain_info(b, "about_facts"), *why = brain_info(b, "question_words");
+    const int set = facts ? set_called(b, facts, strcspn(facts, " ")) : -1;
+    if (set < 0 || !(packs_said(b, NULL) & b->packs_of[set])) return 0;
+    for (int i = 0; i < b->nw; i++) if (why && listed(why, b->w[i])) return 0;
+    say_about(b, set);
+    return 1;
 }
 /* ---- 3. the router ------------------------------------------------------------------------------------------------- */
 static void act(brain_t *b, int intent, brain_result_t *r) {
@@ -673,8 +728,8 @@ static void act(brain_t *b, int intent, brain_result_t *r) {
     r->intent = str(b, R->name); r->act = BRAIN_SPEAK; b->unsure = 0;
     int offered = b->ask; b->ask = -1;
     switch (R->what) {
-        case DO_STOP: b->riddle = -1; r->act = BRAIN_STOP; b->out[0] = 0; break;
-        case DO_FACTS: if (fact(b, &a) >= AT(model_t, S_MODEL)->fact && a) { b->out[0] = 0; put(b, a, -1); } else own(b, L_FACT_UNKNOWN, NULL); break;
+        case DO_STOP: r->act = BRAIN_STOP; b->out[0] = 0; break;
+        case DO_FACTS: if (fact(b, &a) >= AT(model_t, S_MODEL)->fact && a) { b->out[0] = 0; put(b, a, -1); } else if (!tell_me(b)) own(b, L_FACT_UNKNOWN, NULL); break;
         case DO_MATHS: maths(b); break;
         case DO_SPELLING: spelling(b); break;
         case DO_TIME: when(b, 0); break;
@@ -682,39 +737,17 @@ static void act(brain_t *b, int intent, brain_result_t *r) {
         case DO_DICE: own(b, L_DICE, ONES[1 + rnd(b, 6)]); break;
         case DO_COIN: own(b, L_COIN, rnd(b, 2) ? "heads" : "tails"); break;
         case DO_ANIMAL: animal(b); break;
-        case DO_RIDDLE: riddle(b); break;
         case DO_REPEAT: if (b->last[0]) strcpy(b->out, b->last); else own(b, L_NOTHING, NULL); break;
         case DO_LOUDER: own(b, b->host.volume && !b->host.volume(b->host.user, 1) ? L_LOUDEST : L_LOUDER, NULL); break;
         case DO_QUIETER: own(b, b->host.volume && !b->host.volume(b->host.user, -1) ? L_QUIETEST : L_QUIETER, NULL); break;
-        case DO_YES: if (offered >= 0) act(b, offered, r); else own(b, L_YES, NULL); break;
+        case DO_YES:
+            if (offered >= 0 && can_bring(b, offered) && !(packs_said(b, NULL) & b->packs_of[offered])) { r->intent = str(b, AT(route_t, S_ROUTE)[offered].name); say(b, offered, NULL); }   /* 'yes, go on' names no topic */
+            else if (offered >= 0) act(b, offered, r);
+            else own(b, L_YES, NULL);
+            break;
         case DO_NO: own(b, L_NO, NULL); break;
         default: say_about(b, intent);
     }
-}
-static int new_question(brain_t *b, int intent) {                         /* while a riddle waits: is this something else to do, or a go at the answer? */
-    const route_t *R = AT(route_t, S_ROUTE) + intent; const char *a; float f; int own = own_word(b, intent), noun = one_of(b, brain_info(b, "guess_or_request"), 1);
-    if (b->nw <= 6 && one_of(b, brain_info(b, "guess"), 1) && !(own && (R->what == DO_TIME || R->what == DO_DATE))) return 0;
-    for (int k = 0; b->nw <= 3 && k < N(pair_t, S_RIGHT); k++) if (has(b, str(b, AT(pair_t, S_RIGHT)[k].text))) return 0;   /* the answer to another riddle */
-    if (b->nw <= 3 && !own) return 0;                                      /* a word or two is a go, unless it is what this intent is about */
-    if (noun && b->nw <= 3 && !(R->sure > 0) && !by_name(b, intent)) return 0;
-    switch (R->what) {
-        case DO_FACTS: f = fact(b, &a); return a && f >= AT(model_t, S_MODEL)->fact;
-        case DO_MATHS: return maths(b) || (own && b->nw > 3);
-        case DO_SPELLING: return spelling(b);
-        case DO_TIME: case DO_DATE: return b->nw > 2;
-        case DO_ANIMAL: return b->nw > 2 && !noun;
-        case DO_YES: case DO_NO: return 0;
-        default: return strcmp(str(b, R->name), "other") != 0;
-    }
-}
-static int firm(const brain_t *b, int intent) { uint32_t d = AT(route_t, S_ROUTE)[intent].what; return d != DO_YES && d != DO_NO; }     /* a rule that stands even in a riddle */
-static int quick(const brain_t *b, int intent) {                          /* answered in a moment, so the riddle can go on after it */
-    uint32_t d = AT(route_t, S_ROUTE)[intent].what;
-    return d == DO_FACTS || d == DO_MATHS || d == DO_SPELLING || d == DO_TIME || d == DO_DATE || d == DO_REPEAT || d == DO_LOUDER || d == DO_QUIETER;
-}
-static void solved(brain_t *b, const riddle_t *r, int g) {               /* g: which of its answers it was */
-    const pair_t *fit = AT(pair_t, S_RIGHT) + r->first;
-    say2(b, AT(model_t, S_MODEL)->intents + (g ? L_RIDDLE_ALSO : L_RIDDLE_RIGHT), str(b, fit[0].answer), str(b, fit[g].answer));
 }
 brain_result_t brain_hear(brain_t *b, const char *said) {
     brain_result_t r = {.act = BRAIN_QUIET, .reply = b->out}; const model_t *m = AT(model_t, S_MODEL); const char *a;
@@ -722,18 +755,8 @@ brain_result_t brain_hear(brain_t *b, const char *said) {
     if (!b->nw) return r;
     int strict = b->open && !b->worried;                                  /* it may be the television: only what fits as an answer counts */
     if (strict && b->nw > (int)m->answer_words) return r;
-    int i = rules(b), playing = b->riddle, ruled = i >= 0;
+    int i = rules(b);
     if (i >= 0) { r.by = BRAIN_BY_RULE; r.sure = 1; }
-    if (playing >= 0) {                                                    /* a riddle is waiting for its answer */
-        riddle_t R = AT(riddle_t, S_RIDDLE)[playing]; const pair_t *fit = AT(pair_t, S_RIGHT) + R.first; int g = 0;
-        while (g < (int)R.count && !has(b, str(b, fit[g].text))) g++;
-        if (g < (int)R.count && (i < 0 || !(ruled ? firm(b, i) : new_question(b, i)))) {
-            b->riddle = -1; b->unsure = 0; r.act = BRAIN_SPEAK; r.by = BRAIN_BY_GAME; r.sure = 1;
-            solved(b, &R, g); goto done;
-        }
-        if (gives_up(b) && (i < 0 || !(ruled ? firm(b, i) : new_question(b, i)))) goto give_answer;
-    }
-    if (ruled && playing >= 0 && !firm(b, i)) { r.intent = str(b, AT(route_t, S_ROUTE)[i].name); goto give_answer; }
     if (i < 0) {
         float f = fact(b, &a);
         if (f >= m->sure_fact && a) for (int k = 0; k < N(route_t, S_ROUTE); k++) if (AT(route_t, S_ROUTE)[k].what == DO_FACTS) { i = k; r.by = BRAIN_BY_FACT; r.sure = f; }
@@ -744,20 +767,10 @@ brain_result_t brain_hear(brain_t *b, const char *said) {
         int care = -1;                                                   /* the likeliest of those that must not be missed */
         for (int k = 0; k < N(route_t, S_ROUTE); k++) if (R[k].sure > 0 && b->prob[k] >= R[k].sure && (care < 0 || b->prob[k] > b->prob[care])) care = k;
         if (care >= 0) { i = b->nw > 3 || (own_word(b, care) && (b->nw > 2 || b->prob[care] >= m->sure_alone)) ? care : -1; r.sure = b->prob[care]; }      /* 'my dad' or 'water' alone is no alarm: it asks */
-        if (playing >= 0 && (i < 0 || !new_question(b, i))) {               /* a wrong go, or giving up */
-give_answer:
-            int gave_up = gives_up(b) || (i >= 0 && AT(route_t, S_ROUTE)[i].what == DO_NO);
-            if (strict && !gave_up && b->nw > 3 && !one_of(b, brain_info(b, "guess"), 1) && !one_of(b, brain_info(b, "guess_or_request"), 1)) return r;   /* no guess sounds like this */
-            b->riddle = -1; b->unsure = 0; r.act = BRAIN_SPEAK; r.by = BRAIN_BY_GAME;
-            const riddle_t *asked = AT(riddle_t, S_RIDDLE) + playing; const int near = gave_up ? -1 : sounds_right(b, asked);
-            if (near >= 0) { r.sure = 1; solved(b, asked, near); goto done; }
-            own(b, gave_up ? L_RIDDLE_GIVE_UP : L_RIDDLE_WRONG, str(b, AT(pair_t, S_RIGHT)[AT(riddle_t, S_RIDDLE)[playing].first].answer));
-            for (int k = 0; k < N(route_t, S_ROUTE); k++) if (AT(route_t, S_ROUTE)[k].what == DO_RIDDLE) b->ask = k;      /* a yes now means another riddle */
-            goto done;
-        }
+        float worry = 0; const char *W = brain_info(b, "worries");        /* might it be something bad? Then ask kindly, rather than 'say that again' */
+        for (int k = 0; W && k < N(route_t, S_ROUTE); k++) if (listed(W, str(b, R[k].name))) worry += b->prob[k];
+        if (care < 0 && worry < m->worry && (i < 0 || b->nw <= 4) && b->ask >= 0 && can_bring(b, b->ask) && packs_said(b, NULL) & b->packs_of[b->ask]) { i = b->ask; r.by = BRAIN_BY_RULE; r.sure = 1; }   /* 'would you like one?' 'A dinosaur one!' */
         if (i < 0) {
-            float worry = 0; const char *W = brain_info(b, "worries");        /* might it be something bad? Then ask kindly, rather than 'say that again' */
-            for (int k = 0; W && k < N(route_t, S_ROUTE); k++) if (listed(W, str(b, R[k].name))) worry += b->prob[k];
             if (strict && worry < m->worry) return r;
             r.act = BRAIN_SPEAK; b->ask = -1;
             if (worry >= m->worry) { own(b, L_ARE_YOU_OK, NULL); r.worried = 1; }
@@ -768,7 +781,6 @@ give_answer:
     }
     if (strict && r.by == BRAIN_BY_MODEL && !strcmp(str(b, AT(route_t, S_ROUTE)[i].name), "other")) return r;
     if (strict && r.by == BRAIN_BY_MODEL && AT(route_t, S_ROUTE)[i].what == DO_FACTS && fact(b, &a) < m->fact) return r;
-    if (playing < 0 || !quick(b, i)) b->riddle = -1;
     act(b, i, &r);
 done:
     if (r.act == BRAIN_SPEAK) { strcpy(b->last, b->out); r.asks = r.worried || asks(b); }

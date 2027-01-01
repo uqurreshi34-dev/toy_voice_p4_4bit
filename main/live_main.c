@@ -510,7 +510,7 @@ static TurnEvent take_turn(char *text, size_t size, TickType_t wait)
 
 static bool somebody_speaks(void) { return uxQueueMessagesWaiting(messages) > 0; }
 
-// While nobody speaks, the beginnings of what she will probably say next are made: a riddle, a joke, a story. One at a time.
+// While nobody speaks, the beginnings of what she will probably say next are made: a joke, a story, a fact. One at a time.
 static void prepare(void)
 {
     static char text[1024];
