@@ -67,7 +67,7 @@ const char *brain_open(brain_t *b, const void *pack, size_t size, const brain_ho
     b->p = p; b->size = h[1]; b->seed = 2463534242u; b->ask = -1;
     return NULL;
 }
-void brain_forget(brain_t *b) { b->ask = -1; b->unsure = b->worried = 0; }
+void brain_forget(brain_t *b) { b->ask = -1; b->named = 0; b->unsure = b->worried = 0; }
 const char *brain_info(const brain_t *b, const char *key) {
     for (int i = 0; i < N(pair_t, S_INFO); i++) if (!strcmp(str(b, AT(pair_t, S_INFO)[i].text), key)) return str(b, AT(pair_t, S_INFO)[i].answer);
     return NULL;
@@ -316,14 +316,27 @@ const char *brain_add(brain_t *b, const char *pack, size_t size) {
     return NULL;
 }
 static size_t join(char *to, size_t size, size_t at, const char *s) { const int n = at < size ? snprintf(to + at, size - at, "%s", s) : 0; return at + (n > 0 ? n : 0); }
-static void name_packs(const brain_t *b, uint32_t which, int about, char *to, size_t size) {     /* cat, dinosaur and unicorn; about: cats, dinosaurs and unicorns */
+#define NAMES_MOST 3                                                      /* more than a child can keep in mind */
+static uint32_t name_packs(brain_t *b, uint32_t which, int about, char *to, size_t size) {   /* cat, dinosaur and unicorn; about: cats, dinosaurs and unicorns. Of many packs each time some others */
     size_t at = 0; to[0] = 0; which &= (1u << b->packs) - 1;
+    for (int left = __builtin_popcount(which); left > NAMES_MOST; left--) {
+        uint32_t rest = which;
+        for (int k = rnd(b, left); k > 0; k--) rest &= rest - 1;
+        which &= ~(rest & -rest);
+    }
+    const uint32_t named = which;
     for (int p = 0; p < b->packs; p++) {
         if (!(which >> p & 1)) continue;
         which &= ~(1u << p);
         if (at) at = join(to, size, at, which ? ", " : " and ");
         at = join(to, size, at, about ? b->pack[p].about : b->pack[p].says);
     }
+    return named;
+}
+static void say_named(brain_t *b, int set, uint32_t named) {               /* one from these packs; from any when there are none */
+    memset(b->of, 0, sizeof b->of);
+    for (int l = first_line(b, set); l >= 0; l = next_line(b, set, l)) { const int p = pack_of(b, l); if (p >= 0 && named >> p & 1) set_bit(b->of, l); }
+    say_one(b, set, named & b->packs_of[set] ? b->of : NULL, NULL, NULL);
 }
 void brain_invite(const brain_t *b, int which, char *to, size_t size) {
     if (size) *to = 0;
@@ -690,8 +703,8 @@ static void say_about(brain_t *b, int intent) {                           /* 'a 
     }
     if (!named || !topics) { say(b, intent, NULL); return; }
     if (b->packs_of[intent] && kinds[0]) {                                 /* 'I only know cat and dinosaur jokes. Would you like one?' */
-        char names[400]; name_packs(b, b->packs_of[intent], 0, names, sizeof names);
-        own2(b, L_ONLY, names, kinds); b->ask = intent; return;
+        char names[400]; const uint32_t named = name_packs(b, b->packs_of[intent], 0, names, sizeof names);
+        own2(b, L_ONLY, names, kinds); b->ask = intent; b->named = named; return;
     }
     char none[200]; own(b, L_ABOUT_UNKNOWN, NULL); snprintf(none, sizeof none, "%s", b->out);
     say(b, intent, NULL);
@@ -726,7 +739,7 @@ static int tell_me(brain_t *b) {                                           /* 't
 static void act(brain_t *b, int intent, brain_result_t *r) {
     const route_t *R = AT(route_t, S_ROUTE) + intent; const char *a;
     r->intent = str(b, R->name); r->act = BRAIN_SPEAK; b->unsure = 0;
-    int offered = b->ask; b->ask = -1;
+    const int offered = b->ask; const uint32_t named = b->named; b->ask = -1; b->named = 0;
     switch (R->what) {
         case DO_STOP: r->act = BRAIN_STOP; b->out[0] = 0; break;
         case DO_FACTS: if (fact(b, &a) >= AT(model_t, S_MODEL)->fact && a) { b->out[0] = 0; put(b, a, -1); } else if (!tell_me(b)) own(b, L_FACT_UNKNOWN, NULL); break;
@@ -741,7 +754,7 @@ static void act(brain_t *b, int intent, brain_result_t *r) {
         case DO_LOUDER: own(b, b->host.volume && !b->host.volume(b->host.user, 1) ? L_LOUDEST : L_LOUDER, NULL); break;
         case DO_QUIETER: own(b, b->host.volume && !b->host.volume(b->host.user, -1) ? L_QUIETEST : L_QUIETER, NULL); break;
         case DO_YES:
-            if (offered >= 0 && can_bring(b, offered) && !(packs_said(b, NULL) & b->packs_of[offered])) { r->intent = str(b, AT(route_t, S_ROUTE)[offered].name); say(b, offered, NULL); }   /* 'yes, go on' names no topic */
+            if (offered >= 0 && can_bring(b, offered) && !(packs_said(b, NULL) & b->packs_of[offered])) { r->intent = str(b, AT(route_t, S_ROUTE)[offered].name); say_named(b, offered, named); }   /* 'yes, go on' names no topic */
             else if (offered >= 0) act(b, offered, r);
             else own(b, L_YES, NULL);
             break;
@@ -772,7 +785,7 @@ brain_result_t brain_hear(brain_t *b, const char *said) {
         if (care < 0 && worry < m->worry && (i < 0 || b->nw <= 4) && b->ask >= 0 && can_bring(b, b->ask) && packs_said(b, NULL) & b->packs_of[b->ask]) { i = b->ask; r.by = BRAIN_BY_RULE; r.sure = 1; }   /* 'would you like one?' 'A dinosaur one!' */
         if (i < 0) {
             if (strict && worry < m->worry) return r;
-            r.act = BRAIN_SPEAK; b->ask = -1;
+            r.act = BRAIN_SPEAK; b->ask = -1; b->named = 0;
             if (worry >= m->worry) { own(b, L_ARE_YOU_OK, NULL); r.worried = 1; }
             else if (r.sure >= m->maybe && str(b, R[g].label)[0]) { b->ask = g; own(b, L_ASK, str(b, R[g].label)); }
             else own(b, b->unsure ? L_UNSURE_AGAIN : L_UNSURE, NULL);

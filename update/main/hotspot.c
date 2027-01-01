@@ -111,6 +111,7 @@ esp_err_t hotspot_start(void)
     Label me;
     who_am_i(&me);
     wifi_config_t ap = {.ap = {.channel = CHANNEL, .max_connection = PHONES, .authmode = WIFI_AUTH_WPA2_PSK,
+                               .pairwise_cipher = WIFI_CIPHER_TYPE_CCMP,  // AES alone: left out, it would offer the old TKIP as well
                                .beacon_interval = 100, .pmf_cfg = {.capable = true}}};
     ap.ap.ssid_len = strlen(me.name);
     memcpy(ap.ap.ssid, me.name, ap.ap.ssid_len);

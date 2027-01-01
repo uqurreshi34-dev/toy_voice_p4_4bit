@@ -50,6 +50,7 @@ typedef struct {
     uint16_t first[BRAIN_MAX_SETS], last_of[BRAIN_MAX_SETS];             /* the first and the last of a set in more: which one + 1 */
     uint32_t packs_of[BRAIN_MAX_SETS];                                   /* which packs have lines for a set */
     int open, worried;          /* listening without the wake word; the last question was 'are you okay?' */
+    uint32_t named;             /* the packs she named when she offered it, a bit each */
     int ask, unsure;            /* the intent just offered, how often it was unsure in a row */
     const char *w[BRAIN_MAX_WORDS]; int nw;
     char text[640], out[BRAIN_REPLY], last[BRAIN_REPLY];
