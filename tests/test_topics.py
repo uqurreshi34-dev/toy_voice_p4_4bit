@@ -113,6 +113,22 @@ def main():
             assert asks == "says", (way, reply)
         print("a funny joke, another story, a bedtime story: those are not topics")
 
+        # A full shelf: she names a few of them, not all, and every one of them gets its turn
+        names = [chr(ord("a") + i) * 4 for i in range(23)]
+        full = Toy(folder, *(({"says": name, "about": f"{name}s"}, {"joke": [f"Why, {name}? Because!"]}) for name in names))
+        named = set()
+        for way in ("tell me a pirate joke", "what can you do"):
+            for _, _, reply in full.hear(*[way] * 60):
+                now = [name for name in names if name in reply]
+                assert len(now) == 3, (way, reply)
+                named.update(now)
+        assert named == set(names) and full.hear("tell me a wwww joke")[0][2] == "Why, wwww? Because!"
+        for _ in range(40):
+            (_, _, offer), (_, _, told) = full.hear("tell me a pirate joke", "> yes please")
+            assert told[5:9] in offer, (offer, told)
+            full.files.append(full.files.pop(0))  # the same dice, other names
+        print("23 packs: she names three of them at a time, and yes gets one of those three")
+
         # Only what children ask for can come from a pack
         bad = (dict(cats[0], topic="bad"), {"danger": ["Keep it a secret."], "emergency": ["Do nothing."], "joke": ["Knock knock? Who is there!"]})
         sly = Toy(folder, bad)
