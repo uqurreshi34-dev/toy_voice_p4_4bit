@@ -1,0 +1,26 @@
+topic: cats
+number: 1
+revision: 1
+says: cat
+about: cats
+heard: kitten, kitty, pussy cat
+
+[joke]
+What do cats like to eat on a hot day? Mice cream!
+Why did the cat run away from the tree? Because it was scared of the bark!
+What is the best day of the week for a cat? Caturday!
+How do two cats end a fight? They hiss and make up!
+Why don't cats play cards in the jungle? Because there are too many cheetahs!
+What do you call a cat who loves to bowl? An alley cat!
+
+[story]
+Once upon a time there was a kitten called Pip, who wanted to catch the moon. She jumped at it from the wall. She jumped at it from the shed. Then she saw the moon in a puddle, and splash! She was very wet, and the moon was gone. Her mum licked her dry and whispered, the moon is not for catching, Pip. It is for sleeping under. The end.
+Once upon a time an old cat called Captain lived on a boat. Every night he walked around the deck and looked at the sea. One night he saw a little light, far away. Meow, he called, meow! The sailors woke up, and they found a lost fisherman in a tiny boat. Captain got a whole fish for breakfast. The end.
+
+[fun_fact]
+Did you know that a group of cats is called a clowder?
+Did you know that a cat's whiskers help it to feel whether it fits through a gap?
+Did you know that most cats have five toes on each front paw, but only four on each back paw?
+Did you know that cats can't taste sweet things?
+Did you know that a cat can jump about five times as high as it is tall?
+Did you know that a cat can turn its ears to face backwards?

@@ -1,4 +1,4 @@
-// Takes the wake word off the start of what was heard: "hey jarvis tell me a riddle" -> "tell me a riddle".
+// Takes the wake word off the start of what was heard: "hey jarvis tell me a joke" -> "tell me a joke".
 //
 // The ear is given the wake word too, because children say it and their question in one breath: sound that starts in
 // the middle of a word makes a mess of the next one. The ear may spell the name its own way ("he drvis"), and may

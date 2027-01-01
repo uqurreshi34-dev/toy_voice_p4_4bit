@@ -25,7 +25,7 @@ set(VOICE ${VOICE_A} ${VOICE_B} "voice/voice.c" "voice/head_start.c" "voice/tabl
     "voice/comb_notch.c" "voice/jenny_text.c" "voice/jenny_phonemize.c" "voice/say_as.c" "voice/fast_int8.c")
 
 idf_component_register(
-    SRCS "live_main.c" "ear_memory.c" "sound.c" "room.c" "hearing.cc" "hearing_models.c" "turn.c" "near.c" "button.c" "wake_cut.c" "begin.c" "ear_listen.c" "ear_features.c" "ear_body.c" "ear_tables.c" "packs.c" "words.c" "update_mode.c" "echo.c" "overhear.c" "brain.c" "thinking.c" ${SHARED} ${KERNELS} ${GENERATED} ${VOICE}
+    SRCS "live_main.c" "ear_memory.c" "sound.c" "room.c" "hearing.cc" "hearing_models.c" "turn.c" "near.c" "button.c" "wake_cut.c" "begin.c" "ear_listen.c" "ear_features.c" "ear_body.c" "ear_tables.c" "packs.c" "shelf.c" "topic.c" "update_mode.c" "echo.c" "overhear.c" "brain.c" "thinking.c" ${SHARED} ${KERNELS} ${GENERATED} ${VOICE}
     INCLUDE_DIRS "." "kernels" "voice"
     PRIV_REQUIRES app_update speexdsp esp_driver_uart fatfs vfs mbedtls espeak-ng esp_timer esp_hw_support esp_rom heap esp_driver_i2s esp_driver_i2c esp_driver_gpio esp_partition esp-tflite-micro micro_frontend
     EMBED_FILES "selftest.raw"
@@ -80,7 +80,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     file(GLOB UPDATE_FILES CONFIGURE_DEPENDS "${UPDATE}/main/*" "${UPDATE}/CMakeLists.txt" "${UPDATE}/sdkconfig.defaults")
     list(APPEND UPDATE_FILES "${KNOWS}/update_key.bin" "${CMAKE_CURRENT_SOURCE_DIR}/../partitions.csv")
     list(APPEND UPDATE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/news.h")
-    foreach(shared words packs brain)
+    foreach(shared shelf packs topic)
         list(APPEND UPDATE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/${shared}.c" "${CMAKE_CURRENT_SOURCE_DIR}/${shared}.h")
     endforeach()
     add_custom_command(OUTPUT "${UPDATE_BIN}"

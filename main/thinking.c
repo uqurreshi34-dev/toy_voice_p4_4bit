@@ -7,7 +7,8 @@
 #include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "words.h"
+#include "packs.h"
+#include "shelf.h"
 
 #define REMEMBER_S 60         // a question is remembered this long, for an answer after the wake word
 #define LETTERS_A_SECOND 15   // how fast she speaks; until she has her voice, the time it takes to read the answer
@@ -15,17 +16,46 @@
 
 extern const char check_txt[] asm("_binary_check_txt_start");
 static brain_t *brain;  // in PSRAM: the fast memory is the ear's
+static int last_pack = -1;  // the pack that came last
 
 static uint32_t any(void *user) { (void)user; return esp_random(); }
 
+// The packs from the phone. One that is not good is left out, and she does without it.
+static void take_packs(void)
+{
+    Placed *list = heap_caps_malloc(SHELF_MOST * sizeof *list, MALLOC_CAP_SPIRAM);
+    const int count = list ? shelf_list(list) : 0;
+    uint32_t newest = 0;
+    for (int i = 0; i < count; ++i) {
+        const Pack *head = &list[i].head;
+        char *text = heap_caps_malloc(head->size, MALLOC_CAP_SPIRAM);  // the brain reads it from there, for ever
+        const int which = brain->packs;
+        const char *wrong = text ? shelf_open(&list[i], text) : "no memory";
+        if (!wrong) wrong = brain_add(brain, text, head->size);
+        printf("[packs] %s %u: %s\n", head->topic, (unsigned)head->number, wrong ? wrong : "ready");
+        if (wrong) {
+            heap_caps_free(text);
+        } else if (list[i].order > newest) {
+            newest = list[i].order;
+            last_pack = which;
+        }
+    }
+    if (!count) printf("[packs] none: she has her own things\n");
+    heap_caps_free(list);
+}
+
 const char *thinking_init(void)
 {
+    size_t size = 0;
+    const char *wrong = packs_load("brain", NULL, 0, &size);
+    if (wrong) return wrong;
     brain = heap_caps_calloc(1, sizeof *brain, MALLOC_CAP_SPIRAM);
-    if (!brain) return "no memory for the brain";
+    uint8_t *own = heap_caps_aligned_alloc(16, size, MALLOC_CAP_SPIRAM);
+    if (!brain || !own) return "no memory for the brain";
     const brain_host_t host = {.random = any};
-    uint32_t update = 0;
-    const char *wrong = words_open(brain, &host, &update, -1, NULL);
-    if (!wrong) printf("[words] %s %u\n", update ? "update" : "as the toy was made, update", (unsigned)update);
+    wrong = packs_load("brain", own, size, &size);
+    if (!wrong) wrong = brain_open(brain, own, size, &host);
+    if (!wrong) take_packs();
     return wrong;
 }
 
@@ -62,23 +92,7 @@ void thinking_check(void)  // each line: sentence <tab> understood <tab> first c
 
 const char *thinking_name(void) { return brain_info(brain, "toy_name"); }
 
-void thinking_learned(char *to, size_t size)  // fresh is a list such as: joke 16, fun_fact 31
-{
-    const char *fresh = brain_info(brain, "fresh");
-    size_t at = 0;
-    if (size) *to = 0;
-    for (const char *p = fresh; p && *p; p = strchr(p, ','), p = p ? p + 1 : NULL) {
-        p += strspn(p, " ");
-        const int letters = (int)strcspn(p, " ,");
-        const int more = snprintf(to + at, size - at, "%sa %.*s", at ? " or " : "", letters, p);
-        if (more < 0 || (size_t)more >= size - at) {  // no room for this one: what fits is enough
-            to[at] = 0;
-            break;
-        }
-        at += more;
-    }
-    for (char *c = to; *c; ++c) if (*c == '_') *c = ' ';
-}
+void thinking_learned(char *to, size_t size) { brain_invite(brain, last_pack, to, size); }
 
 static const char *reply;
 const char *thinking_reply(void) { return reply; }

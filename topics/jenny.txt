@@ -1,0 +1,107 @@
+# Jenny's own things: every toy has them for ever, and she tells them when she has no pack, or when the packs run out.
+# After a change: python tools/make_defaults.py, then flash the toy. The rules are in README.md.
+
+[joke]
+Why did the teddy bear say no to pudding? Because she was stuffed!
+What do you call a dinosaur that is sleeping? A dino-snore!
+Why did the banana go to the doctor? Because it wasn't peeling well!
+What do you call a bear with no teeth? A gummy bear!
+Why can't a nose be twelve inches long? Because then it would be a foot!
+What do cows do for fun? They go to the moo-vies!
+What do you call a fish with no eye? A fsh!
+Why did the bicycle fall over? Because it was two tired!
+What did one wall say to the other wall? I'll meet you at the corner!
+How do you make an octopus laugh? With ten tickles!
+What do you get when you cross a snowman and a vampire? Frostbite!
+Why are fish so clever? Because they live in schools!
+What is a cat's favourite colour? Purr-ple!
+What kind of tree fits in your hand? A palm tree!
+What do you call a snowman in July? A puddle!
+Why did the robot go on holiday? Because he needed to recharge his batteries!
+What is orange and sounds like a parrot? A carrot!
+What do you get if you cross a fish and an elephant? Swimming trunks!
+Why did the egg hide? Because it was a little chicken!
+Why was the maths book sad? Because it had too many problems!
+What kind of key opens a banana? A monkey!
+What do you call a sheep with no legs? A cloud!
+Why did the tomato turn red? Because it saw the salad dressing!
+How does the moon cut his hair? Eclipse it!
+What did the zero say to the eight? Nice belt!
+Why did the biscuit go to the doctor? Because it felt crumbly!
+What goes tick tock, woof woof? A watch dog!
+What do you call a boomerang that won't come back? A stick!
+Why did the cow cross the road? To get to the udder side!
+Why are ghosts bad at telling lies? Because you can see right through them!
+What did the big flower say to the little flower? Hi, bud!
+How do bees get to school? On the school buzz!
+What do you call a pig that knows karate? A pork chop!
+What did one toilet say to the other toilet? You look a bit flushed!
+Why do bananas wear sun cream? So they don't peel!
+Why did the scarecrow win a prize? Because he was outstanding in his field!
+What do you call a sleeping bull? A bulldozer!
+Why was six afraid of seven? Because seven ate nine!
+What musical instrument do you find in the bathroom? A tuba toothpaste!
+Why did the pony ask for a drink of water? Because he was a little hoarse!
+
+[story]
+Once upon a time there was a little cloud called Puff, who was scared to rain. All the other clouds rained, but Puff held on tight. One hot day a tiny flower whispered, please, I am so thirsty. Puff took a deep breath and let one drop go. Then another. The flower lifted its head and smiled. And Puff learned that sharing feels better than holding on. The end.
+Once upon a time a small robot named Bolt found a bird's egg in the garden. It was cold, so Bolt kept it warm next to his battery all night long. In the morning, crack, out came a fluffy chick. The chick looked at Bolt and said, cheep! From then on, wherever Bolt rolled, the chick ran behind. The end.
+Once upon a time a brave girl called Zara found a map in her cereal box. It said, walk ten steps to the treasure. She walked ten steps and found her little brother, hiding under the table. Did you find the treasure, he asked. Zara laughed and gave him a hug. Yes, she said, I think I did. The end.
+Once upon a time there was a dragon who could not breathe fire. He could only blow bubbles. The other dragons laughed. But one night the forest caught fire, and the dragon blew the biggest bubbles anyone had ever seen. Pop, pop, pop, they put the fire out. After that, everybody wanted to learn how to blow bubbles. The end.
+Once upon a time a snail called Sam entered a race. Everybody laughed, because snails are so slow. Off ran the rabbit, off ran the fox. Then it began to rain, and they all ran home to hide. But Sam had his home on his back, so he just kept going. When the sun came out, who was at the finish line? Sam! And he wasn't even wet. The end.
+Once upon a time there was a tiny star who thought nobody could see her. All the big stars were so much brighter. Then one night a little boy could not sleep. He looked out of his window, pointed at the tiny star, and said, that one is mine. Ever since then, the tiny star has twinkled as hard as she can, just for him. The end.
+Once upon a time a teddy bear called Button fell out of a pram in the park. He waited, and he waited. A squirrel gave him a nut, and a robin sang him a song. When it was nearly dark, a little girl came running with her grandad. There you are, she shouted! That night Button slept in the middle of the bed, with one nut under his paw. The end.
+
+[fun_fact]
+Did you know an octopus has three hearts?
+Did you know that a day on Venus is longer than a year on Venus?
+Did you know honey can last for thousands of years without going bad?
+Did you know that a group of flamingos is called a flamboyance?
+Did you know that sharks were around before the first trees?
+Did you know that sea otters hold hands when they sleep, so they don't drift apart?
+Did you know that wombat poo is shaped like cubes?
+Did you know that butterflies taste with their feet?
+Did you know a blue whale's tongue can weigh as much as an elephant?
+Did you know that your body has about two hundred and six bones when you are grown up?
+Did you know the dinosaur Tyrannosaurus Rex had teeth as long as bananas?
+Did you know that some dinosaurs had feathers?
+Did you know that Triceratops is a dinosaur name that means three horned face?
+Did you know that some dinosaurs were as small as chickens?
+Did you know there is no wind on the moon, so footprints there can last for millions of years?
+Did you know that light from the sun takes about eight minutes to reach us through space?
+Did you know that there are robots driving around on the planet Mars?
+Did you know that cats sleep for more than half of their lives?
+Did you know that every dog has its own nose print, a bit like our fingerprints?
+Did you know that horses can sleep standing up?
+Did you know that elephants can use their trunks like a snorkel when they swim?
+Did you know that polar bears have black skin under their white fur?
+Did you know that frogs drink water through their skin?
+Did you know that bees dance to tell each other where the flowers are?
+Did you know that some penguins give each other pebbles as presents?
+Did you know that snails have thousands of tiny teeth?
+Did you know that a happy rabbit jumps and twists in the air? It is called a binky.
+Did you know that the fastest train ever went more than six hundred kilometres an hour?
+Did you know that some volcanoes are hidden under the sea?
+Did you know that snakes smell with their tongues?
+Did you know that a dog called Pickles once found the stolen football World Cup?
+Did you know that giraffes have the same number of bones in their necks as people do? It is seven!
+Did you know that Jupiter is so big that all the other planets could fit inside it?
+Did you know that lightning is hotter than the outside of the sun?
+Did you know that your heart is about as big as your fist?
+Did you know that hummingbirds can fly backwards?
+Did you know that a baby kangaroo is only about as big as a jelly bean when it is born?
+Did you know that some turtles can breathe through their bottoms?
+Did you know that the Eiffel Tower gets a little bit taller when it is hot?
+Did you know that koalas have fingerprints, a lot like ours?
+Did you know that ants don't have lungs? They breathe through tiny holes in their sides.
+Did you know that more than half of your body is water?
+Did you know that strawberries wear their seeds on the outside?
+
+[rhyme]
+Here's one. A frog in a hat sat next to a cat. The cat said, hello, I like your green hat!
+How about this? The moon had a spoon and it ate a balloon. It floated away to the end of June!
+I had a small bee that lived in a tree. It buzzed all the day and it had honey for tea!
+
+[song]
+I'm still learning to sing, so here is a little rhyme to clap to. Clap, clap, one two three, clap your hands and dance with me. Stamp, stamp, four five six, wiggle like a bag of sticks!
+I can't sing very well yet, but you can! You start, and I will listen.

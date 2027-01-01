@@ -1,5 +1,5 @@
 // The toy's update mode. The toy starts it when a grown-up holds the talk button (main/update_mode.c). It makes its own Wi-Fi,
-// takes one update from a phone and becomes the toy again; also when nobody comes, when something fails, and after a loss
+// takes packs from the app and becomes the toy again; also when nobody comes, when something fails, and after a loss
 // of power, because the first thing it does is to choose the toy for the next start.
 #include <stdio.h>
 #include "esp_ota_ops.h"
@@ -19,7 +19,7 @@
 
 static void be_the_toy_again(const char *why)
 {
-    news_leave(receive_done() ? NEWS_LEARNED : NEWS_NOTHING_NEW);
+    news_leave(receive_learned() ? NEWS_LEARNED : NEWS_NOTHING_NEW);
     printf("[update] %s. Back to the toy\n", why);
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));

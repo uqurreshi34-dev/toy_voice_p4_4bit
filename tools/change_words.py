@@ -2,8 +2,8 @@
 
     python tools/change_words.py 'old words' 'new words' [knowledge/jenny.brain]
 
-Looks through every reply, fact, riddle, riddle answer and animal sound, changes the old words wherever they are said,
-and shows each sentence before and after. What the brain listens for, and its trained weights, stay exactly as they are.
+Looks through every reply, answer and animal sound, changes the old words wherever they are said,
+and shows each sentence before and after. Her own jokes, stories and fun facts are in topics/jenny.txt instead. What the brain listens for, and its trained weights, stay exactly as they are.
 """
 import struct
 import sys
@@ -11,11 +11,11 @@ import zlib
 from pathlib import Path
 
 # The pack's parts, in the order of main/brain.c
-PARTS = "STR INFO SAME RWORD RPROG RULE ROUTE SET LINE QUEST QID QWORD ANIMAL RIDDLE RIGHT OWN OWNER VOCAB MODEL WEIGHT".split()
+PARTS = "STR INFO SAME RWORD RPROG RULE ROUTE SET LINE QUEST QID QWORD ANIMAL OWN OWNER VOCAB MODEL WEIGHT".split()
 # Where a part points at text: how many numbers one entry has, which of them are text, and which of those she says aloud
 TEXT = {"INFO": (2, (0, 1), ()), "SAME": (2, (0, 1), ()), "RWORD": (1, (0,), ()), "ROUTE": (4, (1, 2), ()), "LINE": (1, (0,), (0,)),
-        "QUEST": (3, (2,), (2,)), "QWORD": (3, (0,), ()), "ANIMAL": (2, (0, 1), (1,)), "RIDDLE": (3, (0,), (0,)),
-        "RIGHT": (2, (0, 1), (1,)), "OWN": (1, (0,), ()), "VOCAB": (1, (0,), ())}
+        "QUEST": (3, (2,), (2,)), "QWORD": (3, (0,), ()), "ANIMAL": (2, (0, 1), (1,)),
+        "OWN": (1, (0,), ()), "VOCAB": (1, (0,), ())}
 LONGEST = 824  # letters in one reply: BRAIN_REPLY in main/brain.h less the room for what is filled in
 
 

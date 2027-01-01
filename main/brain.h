@@ -12,8 +12,10 @@
 #define BRAIN_MAX_SETS 80       /* intents + the engine's own lines */
 #define BRAIN_MAX_PROG 256      /* steps in one rule */
 #define BRAIN_REPLY 1024
+#define BRAIN_MAX_PACKS 24       /* topics she knows beside her own things: a bit each */
+#define BRAIN_MAX_LINES 4096     /* everything she can say: her own lines and those of the packs */
 
-typedef enum { BRAIN_BY_NONE, BRAIN_BY_RULE, BRAIN_BY_FACT, BRAIN_BY_MODEL, BRAIN_BY_GAME } brain_by_t;
+typedef enum { BRAIN_BY_NONE, BRAIN_BY_RULE, BRAIN_BY_FACT, BRAIN_BY_MODEL } brain_by_t;
 typedef enum { BRAIN_SPEAK, BRAIN_STOP, BRAIN_QUIET } brain_act_t;      /* say the reply, stop talking, or say nothing */
 
 typedef struct { int year, month, day, weekday, hour, minute; } brain_clock_t;   /* month 1-12, weekday 0 = Sunday */
@@ -40,11 +42,15 @@ typedef struct {
     const uint8_t *p; uint32_t size;
     struct { const uint8_t *at; uint32_t len; } sec[20];
     brain_host_t host;
-    uint32_t seed, used[BRAIN_MAX_SETS], riddles_used;
-    uint32_t fresh[BRAIN_MAX_SETS];                                      /* lines that came with the last update: they are said first */
-    uint8_t next[BRAIN_MAX_SETS], next_riddle;                           /* already chosen for the next time (brain_next): which one + 1, 0 = not yet */
+    uint32_t seed;
+    uint32_t used[BRAIN_MAX_LINES / 32], of[BRAIN_MAX_LINES / 32];       /* a bit for each line: said before; fits what was asked for */
+    uint16_t next[BRAIN_MAX_SETS];                                       /* already chosen for the next time (brain_next): which one + 1, 0 = not yet */
+    struct { const char *says, *about, *heard; } pack[BRAIN_MAX_PACKS]; int packs;
+    struct { const char *text; uint16_t next; uint8_t pack; } more[BRAIN_MAX_LINES]; int mores;   /* the packs' lines, those of one set linked; next: which one + 1, 0 = the last */
+    uint16_t first[BRAIN_MAX_SETS], last_of[BRAIN_MAX_SETS];             /* the first and the last of a set in more: which one + 1 */
+    uint32_t packs_of[BRAIN_MAX_SETS];                                   /* which packs have lines for a set */
     int open, worried;          /* listening without the wake word; the last question was 'are you okay?' */
-    int ask, riddle, unsure;    /* the intent just offered, the riddle being played, how often it was unsure in a row */
+    int ask, unsure;            /* the intent just offered, how often it was unsure in a row */
     const char *w[BRAIN_MAX_WORDS]; int nw;
     char text[640], out[BRAIN_REPLY], last[BRAIN_REPLY];
     float x[BRAIN_MAX_TOKENS][BRAIN_MAX_DIM], q[BRAIN_MAX_TOKENS][BRAIN_MAX_DIM], k[BRAIN_MAX_TOKENS][BRAIN_MAX_DIM], v[BRAIN_MAX_TOKENS][BRAIN_MAX_DIM];
@@ -53,11 +59,16 @@ typedef struct {
 
 /* NULL when the pack is good, otherwise what is wrong with it. The pack must be 4-byte aligned and stay in place. */
 const char *brain_open(brain_t *b, const void *pack, size_t size, const brain_host_t *host);
+/* More jokes, stories and facts, about one thing (main/topic.h). NULL when they are in, otherwise what is wrong. The text must
+   stay in place. Only what children ask her to tell can come from a pack: never what she says to a child in trouble. */
+const char *brain_add(brain_t *b, const char *pack, size_t size);
+/* How to ask her for something from the pack that was added as number which: a joke about dinosaurs */
+void brain_invite(const brain_t *b, int which, char *to, size_t size);
 brain_result_t brain_hear(brain_t *b, const char *said);
 /* The same, for speech without the wake word after she asked something. BRAIN_QUIET, and nothing changed, when it does
    not fit as an answer: it was the television, or someone else. */
 brain_result_t brain_hear_answer(brain_t *b, const char *said);
-/* What she will say when she is next asked for a riddle, a joke, a story ...: chosen now, so that the toy can get it ready.
+/* What she will say when she is next asked for a joke, a story ...: chosen now, so that the toy can get it ready.
    Nothing is said and the talk does not change. which: 0, 1, 2 ...; 0 is returned when there are no more. */
 int brain_next(brain_t *b, int which, char *to, size_t size);
 void brain_forget(brain_t *b);                                          /* what was being asked: a new talk begins */

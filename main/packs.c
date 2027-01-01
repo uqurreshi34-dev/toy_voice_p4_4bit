@@ -14,7 +14,7 @@ typedef struct { char name[16]; uint32_t at, packed, size, crc; } Entry;
 typedef struct { uint32_t magic, count, crc; Entry entry[MOST]; } Contents;  // crc: of the entries
 typedef struct { tinfl_decompressor unpacker; uint8_t in[CHUNK]; } Work;
 
-static const char *unpack(const esp_partition_t *flash, size_t at, size_t packed, size_t size, const uint32_t *crc, uint8_t *to)  // crc NULL: only the beginning
+const char *packs_unpack(const esp_partition_t *flash, size_t at, size_t packed, size_t size, uint32_t crc, uint8_t *to)
 {
     Work *work = malloc(sizeof *work);
     if (!work) return "no memory to unpack with";
@@ -37,22 +37,13 @@ static const char *unpack(const esp_partition_t *flash, size_t at, size_t packed
         used += in;
         out += room;
         if (how == TINFL_STATUS_DONE) {
-            if (out == size && crc && esp_rom_crc32_le(0, to, out) == *crc) wrong = NULL;
-            break;
-        }
-        if (!crc && out == size) {
-            wrong = NULL;
+            if (out == size && esp_rom_crc32_le(0, to, out) == crc) wrong = NULL;
             break;
         }
         if (how != TINFL_STATUS_NEEDS_MORE_INPUT || read >= packed) break;
     }
     free(work);
     return wrong;
-}
-
-const char *packs_unpack(const esp_partition_t *flash, size_t at, size_t packed, size_t size, uint32_t crc, uint8_t *to)
-{
-    return unpack(flash, at, packed, size, &crc, to);
 }
 
 // The entry called name in the list of packs. NULL when it is found, otherwise what is wrong.
@@ -81,16 +72,7 @@ const char *packs_load(const char *name, void *to, size_t size, size_t *got)
     const char *wrong = find(name, &flash, &e);
     if (wrong) return wrong;
     if (to && e.size > size) return "a pack is too big for its place";
-    if (to) wrong = unpack(flash, e.at, e.packed, e.size, &e.crc, to);
+    if (to) wrong = packs_unpack(flash, e.at, e.packed, e.size, e.crc, to);
     if (!wrong) *got = e.size;
     return wrong;
-}
-
-const char *packs_peek(const char *name, void *to, size_t size)
-{
-    const esp_partition_t *flash;
-    Entry e;
-    const char *wrong = find(name, &flash, &e);
-    if (wrong) return wrong;
-    return e.size <= size ? "a pack is too small" : unpack(flash, e.at, e.packed, size, NULL, to);
 }
