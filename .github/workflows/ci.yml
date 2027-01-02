@@ -44,6 +44,9 @@ jobs:
       - name: Everything fits in the flash, and comes out as it went in
         run: python tests/test_packs.py
 
+      - name: The same sound has the same fingerprint
+        run: gcc -O2 -Wall -Werror -Itests/host -Itests/update -Imain tests/test_fingerprint.c main/fingerprint.c -lz -o /tmp/fingerprint && /tmp/fingerprint
+
       - name: The brain
         run: |
           gcc -O2 -Wall -Imain tests/test_brain.c main/brain.c main/topic.c -lm -o /tmp/brain_test

@@ -3,6 +3,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "fingerprint.h"
 
 // NULL when she can speak, otherwise why not. Call it once room.h is ready, before anything else takes much memory.
 const char *voice_init(void);
@@ -13,6 +14,7 @@ typedef struct {
     int text_ms, voice_ms, sound_ms;  // working out how to say it, saying it, and how long the speech is
     int waits;          // times the speaker had to wait for her
     bool stopped;
+    Fingerprint made, kept;  // her sound as she made it, and as it was in the memory when all of it had been played
 } Spoken;
 
 // Says text and returns when the last of it has been heard, or soon after voice_stop. speed: 1 is her own pace, 0.9 a

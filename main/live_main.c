@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "fingerprint.h"
 #include "hearing.h"
 #include "near.h"
 #include "news.h"
@@ -57,6 +58,8 @@
 #define TEST_OVER_FIRST_MS 1000  // the long test talks over her this long after she begins, and each time a step later
 #define TEST_OVER_STEP_MS 2300
 #define TEST_OVER_MOST_MS 14000
+#define VOICE_ROUNDS 8           // the voice test says each of her texts so often
+#define PLAYED_MS 200            // what the speaker played has come back by then
 #define LEVEL_EVERY_MS 10000
 #define LOOK_FOR_PC_MS 1000  // this often it looks whether the PC asks for the long test
 #define PREPARE_AFTER_MS 1000 // nobody has spoken for this long, and she waits for no answer: time to get her next words ready
@@ -98,6 +101,9 @@ static atomic_bool long_testing;  // the same with the speaker off: her voice in
 static atomic_int talk_over_ms;   // in the long test: the recording talks over her in this long; TALKING: now; 0: not at all
 #define TALKING 1
 
+static Fingerprint played_print;  // of what the speaker played, as the sound chip sends it back
+static atomic_bool print_it;      // the hearing task adds to it
+
 static bool overhears;            // she can be interrupted by voice
 
 // The next piece of the recording, or nothing when it is over, with a little noise as in a room.
@@ -138,6 +144,7 @@ static bool next_block(int16_t *sound, int16_t *played)
 {
     if (!atomic_load(&testing) || (overhears && atomic_load(&speaking))) {
         if (sound_hear_both(sound, played, block) != ESP_OK) return false;
+        if (atomic_load(&print_it)) fingerprint_add(&played_print, played, block);
         if (atomic_load(&long_testing)) add_child(sound, played);
         return true;
     }
@@ -576,6 +583,58 @@ static void long_test(char *text, size_t size)
     printf("[long test] ended: %d rounds, %d wrong; talked over her %d times, she stopped %d times\n", rounds, wrong, over, stopped);
 }
 
+static bool same_print(const Fingerprint *a, const Fingerprint *b) { return a->crc == b->crc && a->samples == b->samples; }
+
+// The voice test (tools/toy_log.py --voice): is her sound the same each time she says the same? What she would say next (jokes,
+// stories, facts) again and again, with the speaker off. Before every second round the ear works through a recording, because
+// it uses the same memory. Three places are looked at: what she makes, what is left of it in the memory when it has been played,
+// and what reached the sound chip. The letter q or the button ends it.
+static void voice_test(char *text, size_t size)
+{
+    static struct { char *text; Fingerprint made, played; } said[VOICE_PLACES];
+    int texts = 0, times = 0, made = 0, kept = 0, played = 0, waits = 0, peak = 0;
+    bool over = false;
+    voice_silent(true);
+    atomic_store(&long_testing, true);
+    while (texts < VOICE_PLACES && thinking_next(texts, text, size) && (said[texts].text = strdup(text))) ++texts;
+    printf("\n[voice test] started: %d texts, %d times each\n", texts, VOICE_ROUNDS);
+    for (int round = 0; round < VOICE_ROUNDS && !over; ++round) {
+        if (round % 2) {
+            vTaskDelay(pdMS_TO_TICKS(2 * AFTER_SPEECH_MS));
+            atomic_store(&open_ms, 0);
+            atomic_store(&test_at, 0);
+            atomic_store(&testing, true);
+            take_turn(text, size, pdMS_TO_TICKS(TEST_WAIT_MS));
+            atomic_store(&testing, false);
+        }
+        for (int i = 0; i < texts && !over; ++i) {
+            Spoken spoken;
+            vTaskDelay(pdMS_TO_TICKS(PLAYED_MS));
+            played_print = (Fingerprint){0};
+            atomic_store(&print_it, true);
+            atomic_store(&speaking, true);
+            voice_say(said[i].text, thinking_speed(), &spoken);
+            vTaskDelay(pdMS_TO_TICKS(PLAYED_MS));
+            atomic_store(&speaking, false);
+            atomic_store(&print_it, false);
+            over = spoken.stopped || typed() == 'q' || button_pressed();
+            if (over) break;
+            vTaskDelay(pdMS_TO_TICKS(PLAYED_MS));
+            if (!round) said[i].made = spoken.made, said[i].played = played_print;
+            const bool m = same_print(&spoken.made, &said[i].made), k = same_print(&spoken.made, &spoken.kept), p = same_print(&played_print, &said[i].played);
+            ++times, made += !m, kept += !k, played += !p, waits += spoken.waits;
+            if (spoken.made.peak > peak) peak = spoken.made.peak;
+            printf("[voice test] round %d of %d, text %d: made %08" PRIx32 " %s, memory %s, played %08" PRIx32 " %d of %d %s\n", round + 1, VOICE_ROUNDS, i + 1,
+                   spoken.made.crc, m ? "same" : "DIFFERENT", k ? "same" : "DIFFERENT", played_print.crc, played_print.samples, spoken.made.samples, p ? "same" : "DIFFERENT");
+        }
+    }
+    for (int i = 0; i < texts; ++i) printf("[voice test] text %d is: %s\n", i + 1, said[i].text), free(said[i].text);
+    voice_silent(false);
+    atomic_store(&long_testing, false);
+    printf("[voice test] ended: said %d times; different when made %d, spoiled in the memory %d, different when played %d; the speaker waited %d times; loudest %d of 32767%s\n",
+           times, made, kept, played, waits, peak, over ? " (stopped early)" : "");
+}
+
 // Something she says by herself, and not as an answer.
 static void say(const char *words)
 {
@@ -685,6 +744,7 @@ void app_main(void)
         if (take_turn(text, sizeof text, pdMS_TO_TICKS(LOOK_FOR_PC_MS)) != TURN_NONE) continue;
         const int letter = typed();
         if (letter == 'l') long_test(text, sizeof text);
+        else if (letter == 'v') voice_test(text, sizeof text);
         else if (update_mode_wanted()) go_to_update_mode();
         else prepare();
     }

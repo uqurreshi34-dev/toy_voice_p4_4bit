@@ -5,12 +5,14 @@
 
 #include <stdint.h>
 #include "esp_err.h"
+#include "fingerprint.h"
 
 typedef struct {
     int64_t first_sound_us;  // from jenny_player_start() to the first sample handed to the speaker
     int underruns;           // times the speaker caught up with the voice and had to wait
     int64_t waited_us;       // total time it waited
     int samples;
+    Fingerprint made;        // of what was pushed
 } jenny_player_stats_t;
 
 // Once, after the voice itself: takes the room for what she says.
