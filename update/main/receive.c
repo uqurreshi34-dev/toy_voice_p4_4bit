@@ -3,35 +3,36 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "esp_heap_caps.h"
-#include "esp_http_server.h"
-#include "esp_netif.h"
 #include "esp_timer.h"
-#include "hotspot.h"
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/sha256.h"
 #include "shelf.h"
 
 #define KEY_SIZE 65          // a point on P-256: 4, x, y
 #define NUMBER_SIZE 32       // r and s of a signature
-#define SERVER_STACK 12288   // checking a signature takes a few KB
-#define SLOW_MOST 5          // so many times in a row may the phone send nothing
 #define LINE_MOST 32         // a topic of 15 letters and two numbers
+#define MESSAGE_MOST (sizeof(Pack) + SHELF_PACKED_MOST)
+#define ANSWER_MOST (SHELF_MOST * LINE_MOST)
 #define NOT_A_PACK "This is not a pack for the toy."
 #define CUT_SHORT "The pack did not arrive whole. Please send it again."
 
-extern const char page_html[] asm("_binary_page_html_start");
+_Static_assert(MESSAGE_MOST <= UINT16_MAX && ANSWER_MOST <= UINT16_MAX, "sizes are sent as 2 bytes");
+
 extern const uint8_t key[] asm("_binary_update_key_bin_start"), key_end[] asm("_binary_update_key_bin_end");
 
-static httpd_handle_t server;
 static atomic_bool done, learned;
 static _Atomic int64_t last_us;
+static uint8_t message[MESSAGE_MOST];      // what the app is sending, as far as it has come
+static size_t message_size, message_got;
+static uint8_t message_asks;
+static char words[ANSWER_MOST];            // her last answer
+static size_t words_size;
+static uint8_t words_say;
 
 bool receive_done(void) { return atomic_load(&done); }
 bool receive_learned(void) { return atomic_load(&learned); }
 int64_t receive_last_us(void) { return atomic_load(&last_us); }
-void receive_stop(void) { httpd_stop(server); }
-static void phone_is_here(void) { atomic_store(&last_us, esp_timer_get_time()); }
+void receive_forget(void) { message_asks = 0, message_got = message_size = words_size = 0; }
 
 static bool signed_by_us(const Pack *p)
 {
@@ -78,116 +79,103 @@ static const char *take_in(const uint8_t *file, size_t size)
     return why;
 }
 
-static esp_err_t answer(httpd_req_t *req, const char *status, const char *words)
+static size_t number(const uint8_t *at) { return at[0] | at[1] << 8; }
+static void put_number(uint8_t *at, size_t n) { at[0] = n & 0xff, at[1] = n >> 8; }
+
+// The piece of her answer that begins at from
+static size_t tell(size_t from, uint8_t *answer)
 {
-    httpd_resp_set_status(req, status);
-    httpd_resp_set_type(req, "text/plain");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_sendstr(req, words);
+    size_t size = from < words_size ? words_size - from : 0;
+    if (size > PIECE_MOST - PIECE_HEAD) size = PIECE_MOST - PIECE_HEAD;
+    answer[0] = words_say;
+    put_number(answer + 1, words_size);
+    put_number(answer + 3, from);
+    if (size) memcpy(answer + PIECE_HEAD, words + from, size);
+    return PIECE_HEAD + size;
 }
 
-static esp_err_t refuse(httpd_req_t *req, const char *why)
+static size_t say(uint8_t how, const char *what, uint8_t *answer)
+{
+    words_say = how;
+    words_size = snprintf(words, sizeof words, "%s", what);
+    return tell(0, answer);
+}
+
+static size_t refuse(const char *why, uint8_t *answer)
 {
     printf("[update] refused: %s\n", why);
-    answer(req, "400 Bad Request", why);
-    return ESP_FAIL;  // and the connection is closed: the rest of what it sends is not wanted
+    receive_forget();
+    return say(SAYS_NO, why, answer);
 }
 
-static esp_err_t take_pack(httpd_req_t *req)
+static size_t tell_packs(uint8_t *answer)
 {
-    phone_is_here();
-    const size_t size = req->content_len;
-    if (size < sizeof(Pack)) return refuse(req, NOT_A_PACK);
-    if (size > sizeof(Pack) + SHELF_PACKED_MOST) return refuse(req, "This file is too big to be a pack.");
-    uint8_t *file = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
-    if (!file) return refuse(req, "She has no memory for it.");
-    size_t got = 0;
-    for (int slow = 0; got < size && slow < SLOW_MOST;) {
-        const int n = httpd_req_recv(req, (char *)file + got, size - got);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) { ++slow; continue; }
-        if (n <= 0) break;
-        got += n;
-        slow = 0;
-        phone_is_here();
-    }
-    const char *why = got < size ? CUT_SHORT : take_in(file, size);
-    heap_caps_free(file);
-    if (why) return refuse(req, why);
-    atomic_store(&learned, true);
-    return answer(req, "200 OK", "Done");
+    static Placed list[SHELF_MOST];
+    const int count = shelf_list(list);
+    size_t at = 0;
+    for (int i = 0; i < count; ++i)
+        at += snprintf(words + at, LINE_MOST, "%s %u %u\n", list[i].head.topic, (unsigned)list[i].head.number, (unsigned)list[i].head.revision);
+    at += snprintf(words + at, LINE_MOST, "room %d\n", shelf_room(count));
+    words_say = SAYS_YES, words_size = at;
+    return tell(0, answer);
 }
 
-// What is on her shelf: a line for each pack with its topic, number and revision, and last how many more topics fit.
-static esp_err_t tell_packs(httpd_req_t *req)
+static size_t remove_pack(uint8_t *answer)
 {
-    phone_is_here();
-    Placed *list = heap_caps_malloc(SHELF_MOST * sizeof *list, MALLOC_CAP_SPIRAM);
-    char *words = heap_caps_malloc(SHELF_MOST * LINE_MOST, MALLOC_CAP_SPIRAM);
-    esp_err_t err = ESP_FAIL;
-    if (list && words) {
-        const int count = shelf_list(list);
-        int at = 0;
-        for (int i = 0; i < count; ++i) at += snprintf(words + at, LINE_MOST, "%s %u %u\n", list[i].head.topic, (unsigned)list[i].head.number, (unsigned)list[i].head.revision);
-        snprintf(words + at, LINE_MOST, "room %d\n", shelf_room(count));
-        err = answer(req, "200 OK", words);
-    }
-    heap_caps_free(words);
-    heap_caps_free(list);
-    return err;
-}
-
-static esp_err_t remove_pack(httpd_req_t *req)  // the topic is all that is sent
-{
-    phone_is_here();
     char topic[sizeof((Pack *)0)->topic] = "";
-    const size_t size = req->content_len;
-    if (!size || size >= sizeof topic || httpd_req_recv(req, topic, size) != (int)size) return refuse(req, "She does not know which pack that is.");
-    if (shelf_remove(topic) != ESP_OK) return refuse(req, "She could not take it off. Please try again.");
+    if (!message_size || message_size >= sizeof topic) return refuse("She does not know which pack that is.", answer);
+    memcpy(topic, message, message_size);
+    if (shelf_remove(topic) != ESP_OK) return refuse("She could not take it off. Please try again.", answer);
     printf("[update] %s is off the shelf\n", topic);
-    return answer(req, "200 OK", "Done");
+    return say(SAYS_YES, "", answer);
 }
 
-static esp_err_t finish(httpd_req_t *req)  // the phone has nothing more: she can be the toy again
+static size_t take_pack(uint8_t *answer)
 {
-    phone_is_here();
-    const esp_err_t sent = answer(req, "200 OK", "Done");
+    const char *why = take_in(message, message_size);
+    if (why) return refuse(why, answer);
+    atomic_store(&learned, true);
+    return say(SAYS_YES, "", answer);
+}
+
+static size_t finish(uint8_t *answer)
+{
     atomic_store(&done, true);
-    return sent;
+    return say(SAYS_YES, "", answer);
 }
 
-static esp_err_t send_page(httpd_req_t *req)
+// The whole message is here
+static size_t do_it(uint8_t *answer)
 {
-    phone_is_here();
-    httpd_resp_set_type(req, "text/html");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_sendstr(req, page_html);
+    const uint8_t asks = message_asks;
+    message_asks = 0;  // once
+    switch (asks) {
+    case ASK_PACKS: return tell_packs(answer);
+    case ASK_TAKE: return take_pack(answer);
+    case ASK_REMOVE: return remove_pack(answer);
+    case ASK_FINISH: return finish(answer);
+    default: return refuse("She does not understand this app. Please update it.", answer);
+    }
 }
 
-// Any other address leads to the toy's page. This is how a phone notices that there is a page to show.
-static esp_err_t lead_to_page(httpd_req_t *req, httpd_err_code_t err)
+size_t receive(const uint8_t *piece, size_t size, uint8_t *answer)
 {
-    (void)err;
-    const esp_ip4_addr_t here = {hotspot_address()};
-    char where[32];
-    snprintf(where, sizeof where, "http://" IPSTR "/", IP2STR(&here));
-    httpd_resp_set_status(req, "302 Found");
-    httpd_resp_set_hdr(req, "Location", where);
-    return httpd_resp_sendstr(req, "Jenny's page is at the toy's own address.");
-}
+    atomic_store(&last_us, esp_timer_get_time());
+    if (size < PIECE_HEAD || size > PIECE_MOST) return refuse(CUT_SHORT, answer);
+    const uint8_t asks = piece[0];
+    const size_t whole_size = number(piece + 1), from = number(piece + 3);
+    piece += PIECE_HEAD, size -= PIECE_HEAD;
+    if (asks == ASK_MORE) return tell(from, answer);
 
-esp_err_t receive_start(void)
-{
-    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.lru_purge_enable = true;
-    cfg.stack_size = SERVER_STACK;
-    const httpd_uri_t places[] = {
-        {.uri = "/", .method = HTTP_GET, .handler = send_page},
-        {.uri = "/packs", .method = HTTP_GET, .handler = tell_packs},
-        {.uri = "/pack", .method = HTTP_POST, .handler = take_pack},
-        {.uri = "/remove", .method = HTTP_POST, .handler = remove_pack},
-        {.uri = "/finish", .method = HTTP_POST, .handler = finish},
-    };
-    esp_err_t err = httpd_start(&server, &cfg);
-    for (size_t i = 0; err == ESP_OK && i < sizeof places / sizeof *places; ++i) err = httpd_register_uri_handler(server, &places[i]);
-    return err == ESP_OK ? httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, lead_to_page) : err;
+    if (!from) {  // a new message
+        if (whole_size > sizeof message) return refuse("This file is too big to be a pack.", answer);
+        message_asks = asks, message_size = whole_size, message_got = 0;
+    }
+    if (asks != message_asks || whole_size != message_size || from != message_got || size > message_size - message_got)
+        return refuse(CUT_SHORT, answer);
+    memcpy(message + message_got, piece, size);
+    message_got += size;
+    if (message_got == message_size) return do_it(answer);
+    if (!size) return refuse(CUT_SHORT, answer);
+    return say(SAYS_GO_ON, "", answer);
 }
