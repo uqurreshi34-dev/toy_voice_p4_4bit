@@ -127,6 +127,7 @@ void jenny_player_push(const float *samples, int count)
         v = v > 32767 ? 32767 : (v < -32768 ? -32768 : v);
         s_pcm[written + i] = (int16_t)lrintf(v);
     }
+    fingerprint_add(&s_stats.made, &s_pcm[written], count);
     atomic_store(&s_written, written + count);
     xSemaphoreGive(s_more);
 }

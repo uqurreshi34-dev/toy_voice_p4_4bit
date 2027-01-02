@@ -2,6 +2,7 @@
 
     python tools/toy_log.py COM9
     python tools/toy_log.py COM9 --hours 8     the long test: silent, by itself, until it is done
+    python tools/toy_log.py COM9 --voice       the voice test: is her sound the same each time? Silent, about 15 minutes
 
 It restarts the board once at the start. The screen shows only the talk; every detail is in the log (--all shows it
 on the screen too).
@@ -90,6 +91,34 @@ class LongTest:
         return f"LONG TEST: {self.rounds} rounds, {self.wrong} wrong, restarted by itself {max(0, self.starts - 1)} times, {kept}"
 
 
+class VoiceTest:
+    """She says the same things again and again, with the speaker off, and the sound gets a fingerprint (voice_test in main/live_main.c)."""
+    SAID = re.compile(r"\[voice test\] round (\d+) of (\d+), text (\d+): (.*)")
+    ENDED = re.compile(r"\[voice test\] ended: (.*)")
+
+    def __init__(self):
+        self.asked, self.answer = False, None
+
+    def take(self, line, port):
+        if "READY. Press" in line:
+            if self.asked and not self.answer:
+                print("\n*** THE BOARD RESTARTED BY ITSELF ***", flush=True)
+            self.asked = True
+            port.write(b"v")
+        said, ended = self.SAID.search(line), self.ENDED.search(line)
+        if said:
+            print(f"\rVoice test: round {said[1]} of {said[2]}, text {said[3]}   ", end="", flush=True)
+            if "DIFFERENT" in said[4]:
+                print(f"\n  {said[4]}", flush=True)
+        if ended:
+            self.answer = ended[1]
+            print("\n" + self.result(), flush=True)
+            raise KeyboardInterrupt
+
+    def result(self):
+        return f"VOICE TEST: {self.answer or 'not finished'}"
+
+
 class Log:
     def __init__(self, folder):
         self.folder = folder
@@ -145,12 +174,12 @@ def listen(port_name, log, restart, everything, long):
         log.write(f"CONNECTED to {port_name}")
         while True:
             line = port.readline().decode("utf-8", "replace").strip()
+            log.take(line)
             if long:
                 long.take(line, port)
             shown = line if everything else None if long else on_screen(line)
             if shown:
                 print(shown, flush=True)
-            log.take(line)
 
 
 def main():
@@ -159,8 +188,9 @@ def main():
     parser.add_argument("--to", type=Path, default=LOGS, help="the folder for the logs")
     parser.add_argument("--all", action="store_true", help="show every line from the board")
     parser.add_argument("--hours", type=float, help="run the long test for this long, with the speaker off")
+    parser.add_argument("--voice", action="store_true", help="run the voice test, with the speaker off")
     args = parser.parse_args()
-    long = LongTest(args.hours) if args.hours else None
+    long = LongTest(args.hours) if args.hours else VoiceTest() if args.voice else None
     args.to.mkdir(parents=True, exist_ok=True)
     log = Log(args.to)
     print(f"Starting the board (it takes about half a minute to check itself). Every detail is kept in {args.to}.", flush=True)
@@ -177,7 +207,8 @@ def main():
     except KeyboardInterrupt:
         if long:
             log.write(long.result())
-            print("\n" + long.result())
+            if not getattr(long, "answer", None):
+                print("\n" + long.result())
         log.summary()
         log.write("STOPPED")
         return 0

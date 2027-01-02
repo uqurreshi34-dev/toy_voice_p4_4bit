@@ -274,6 +274,10 @@ bool voice_say(const char *text, double speed, Spoken *how)
             how->voice_ms = (int)((esp_timer_get_time() - t1) / 1000);
             jenny_player_finish(&played);
             how->stopped = jenny_voice_stopped();
+            int count = 0;
+            const int16_t *sound = jenny_player_pcm(&count);
+            fingerprint_add(&how->kept, sound, count);
+            how->made = played.made;
             if (!how->stopped) vTaskDelay(pdMS_TO_TICKS(SOUND_OUT_MS));  // the last of it is still on its way
         }
         sound_amplifier(false);
