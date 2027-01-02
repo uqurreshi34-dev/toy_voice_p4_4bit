@@ -55,11 +55,16 @@ def main():
         # as the build puts them into the toy
         key = ",".join(map(str, make_key.public_half(ours)))
         (scratch / "key.c").write_text(f"const struct {{ unsigned char key[65], end[1]; }} both asm(\"_binary_update_key_bin_start\") = {{{{{key}}}, {{0}}}};\n"
-                                       "asm(\".globl _binary_update_key_bin_end\\n.set _binary_update_key_bin_end, _binary_update_key_bin_start + 65\");\n"
-                                       "const char page[] asm(\"_binary_page_html_start\") = \"\";\n")
-        subprocess.run(["gcc", "-O2", "-Wall", "-Wno-format-truncation", "-Wno-sign-compare", *(f"-I{ROOT / folder}" for folder in FOLDERS), f"-I{tls / 'include'}",
-                        *(ROOT / file for file in CODE), scratch / "key.c", tls / "library" / "libmbedcrypto.a", "-lz", "-lm", "-o", scratch / "test"], check=True)
-        subprocess.run([scratch / "test", ROOT / "knowledge/jenny.brain", *names], check=True)
+                                       "asm(\".globl _binary_update_key_bin_end\\n.set _binary_update_key_bin_end, _binary_update_key_bin_start + 65\");\n")
+
+        def build(name, *more):
+            subprocess.run(["gcc", "-O2", "-Wall", "-Wno-format-truncation", "-Wno-sign-compare", *more, *(f"-I{ROOT / folder}" for folder in FOLDERS), f"-I{tls / 'include'}",
+                            *(ROOT / file for file in CODE), scratch / "key.c", tls / "library" / "libmbedcrypto.a", "-lz", "-lm", "-o", scratch / name], check=True)
+            return scratch / name
+
+        # twice: once to find a single byte read or written outside its place
+        subprocess.run([build("strict", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined")], check=True)
+        subprocess.run([build("test"), ROOT / "knowledge/jenny.brain", *names], check=True)
 
 
 if __name__ == "__main__":

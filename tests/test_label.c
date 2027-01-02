@@ -27,7 +27,12 @@ int main(int count, char **names)
     const size_t got = fread(flash, 1, sizeof flash, file);
     fclose(file);
     Label me;
-    if (label_read(&me)) printf("%s %s", me.name, me.password);
+    if (label_read(&me)) {
+        printf("%s ", me.name);
+        for (size_t i = 0; i < sizeof me.salt; ++i) printf("%02x", me.salt[i]);
+        printf(" ");
+        for (size_t i = 0; i < sizeof me.verifier; ++i) printf("%02x", me.verifier[i]);
+    }
     else printf("no label");
     return got > sizeof flash;
 }

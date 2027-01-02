@@ -1,7 +1,7 @@
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x4000
 otadata,  data, ota,     0xd000,   0x2000
-# The toy's own Wi-Fi name and password, as on its sticker (tools/make_sticker.py)
+# The toy's own name, and how it knows a phone that has the secret on its sticker (tools/make_sticker.py)
 label,    data, 0x42,    0xf000,   0x1000
 factory,  app,  factory, 0x10000,  0x21E000
 # What the toy knows, packed small: the ear's tables and the brain's pack (tools/make_packs.py)

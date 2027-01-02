@@ -17,5 +17,5 @@ updates/
 *.pem
 update/sdkconfig
 
-# Stickers of toys: they hold Wi-Fi passwords (tools/make_sticker.py)
+# Stickers of toys: they hold the secrets (tools/make_sticker.py)
 stickers/

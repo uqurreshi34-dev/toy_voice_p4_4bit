@@ -52,24 +52,29 @@ same. Then run the brain test and flash.
 
 Once, before the first build: `python tools/make_key.py`. The secret half of the key stays outside the project; keep a copy of it.
 
-Once for each toy: `python tools/make_sticker.py COM9`. It gives the toy the name and password of its own Wi-Fi and shows its
-sticker, a square code which the Jenny app scans. Run it again to see the same sticker again.
+Once for each toy: `python tools/make_sticker.py COM9`. It gives the toy its name and its own random secret and shows
+its sticker, a square code which the Jenny app scans. Run it again to see the same sticker again. The secret is on the sticker and in
+the `stickers` folder of this computer, never in git. The toy keeps only what it needs to check that a phone knows it, so the secret
+cannot be read out of a toy.
 
 Her jokes, stories and facts are text files in `topics` (see `topics/README.md`): her own, which every toy keeps, and the packs.
 
     python tools/make_topic.py --app ../../../../Projects/jenny-app
 
 This signs every pack with our key and puts them into the app. Hold the talk button for 3 seconds: the toy starts its update
-mode (`update/`) and makes its own Wi-Fi, without internet. The app joins it and sends the packs. After a minute without a phone
-she is the toy again. She takes a pack only when it is signed with our key and arrived whole. Each of up to 23 topics has its own
+mode (`update/`) and shows itself over Bluetooth. The app finds it and sends the packs. After a minute without a phone that knows the
+secret she is the toy again. She takes a pack only when it is signed with our key and arrived whole. Each of up to 23 topics has its own
 place in the flash, and one place always stays empty: a new pack is written there and checked before the old one goes, so a loss of
 power never leaves her with half a pack. A pack holds jokes, stories, facts, rhymes and songs only: what she says to a child who
 is sad or in danger cannot come from a pack, and new skills need a new program.
 
-What the app asks at `http://4.3.2.1`: GET `/packs` (what she holds, and room for how many more), POST `/pack` (a pack file), POST
-`/remove` (a topic), POST `/finish` (she is the toy again).
+How the phone and the toy trust each other: Espressif's protocomm with its security 2 (SRP6a with 3072 bits, then AES-256-GCM). Both
+prove that they know the secret without sending it, and every talk has a new key, so a recorded one is worth nothing. The older kinds
+of security are not built in. A phone has 20 seconds to prove it, and after 5 wrong tries the toy stops. What they say after that is in
+`update/main/receive.h`.
 
-The board's Wi-Fi chip (ESP32-C5) is delivered empty. It needs ESP-Hosted 3.1.0, the version in `update/main/idf_component.yml`.
+The board's radio chip (ESP32-C5) is delivered empty. It needs ESP-Hosted 3.1.0, the version in `update/main/idf_component.yml`, built
+with Bluetooth.
 
 ## A word she says wrongly
 
@@ -78,7 +83,7 @@ Put it in `knowledge/say_as.txt` as `written = said`, such as `dino = dyno`. Jok
 
 ## Checks
 
-GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c`, `tests/test_topics.py`, `tests/test_shelf.py`, `tests/test_label.py` and the build on every push and every pull
+GitHub Actions runs `tests/test_ear.py`, `tests/test_packs.py`, `tests/test_brain.c`, `tests/test_topics.py`, `tests/test_shelf.py`, `tests/test_label.py`, `tests/test_bluetooth.py` and the build on every push and every pull
 request. Speed, memory, microphone and speaker need the board.
 
 ## Licences

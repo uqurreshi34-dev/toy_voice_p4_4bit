@@ -55,43 +55,43 @@ esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t at, size_t 
     return ESP_OK;
 }
 
-static const uint8_t *body;
-static size_t body_size, body_at;
-static char said[800];
-static int status;
 int64_t esp_timer_get_time(void) { return 1; }
-uint32_t hotspot_address(void) { return 0; }
-int httpd_req_recv(httpd_req_t *r, char *to, size_t size)
+
+// Her last answer, all its pieces together
+static char said[ANSWER_MOST];
+static bool answered(const uint8_t *answer, size_t got)
 {
-    (void)r;
-    if (body_at == body_size) return HTTPD_SOCK_ERR_TIMEOUT;
-    if (size > 1460) size = 1460;
-    if (size > body_size - body_at) size = body_size - body_at;
-    memcpy(to, body + body_at, size);
-    body_at += size;
-    return size;
+    const size_t size = number(answer + 1);
+    size_t at = 0;
+    for (uint8_t more[PIECE_MOST]; ; got = receive(more, PIECE_HEAD, more), answer = more) {
+        assert(got >= PIECE_HEAD && got <= PIECE_MOST && number(answer + 1) == size && number(answer + 3) == at && at + got - PIECE_HEAD <= size);
+        memcpy(said + at, answer + PIECE_HEAD, got - PIECE_HEAD);
+        at += got - PIECE_HEAD;
+        if (at == size) break;
+        assert(got > PIECE_HEAD);
+        more[0] = ASK_MORE, put_number(more + 1, 0), put_number(more + 3, at);
+    }
+    said[size] = 0;
+    return answer[0] == SAYS_YES;
 }
-esp_err_t httpd_resp_set_status(httpd_req_t *r, const char *s) { (void)r; status = atoi(s); return ESP_OK; }
-esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s) { (void)r; snprintf(said, sizeof said, "%s", s); return ESP_OK; }
-esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *s) { (void)r, (void)s; return ESP_OK; }
-esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *a, const char *b) { (void)r, (void)a, (void)b; return ESP_OK; }
-esp_err_t httpd_resp_send(httpd_req_t *r, const char *s, int n) { (void)r, (void)s, (void)n; return ESP_OK; }
-esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *a, char *b, size_t n) { (void)r, (void)a, (void)b, (void)n; return ESP_OK; }
-esp_err_t httpd_start(httpd_handle_t *h, const httpd_config_t *c) { (void)h, (void)c; return ESP_OK; }
-esp_err_t httpd_stop(httpd_handle_t h) { (void)h; return ESP_OK; }
-esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u) { (void)h, (void)u; return ESP_OK; }
-esp_err_t httpd_register_err_handler(httpd_handle_t h, int e, esp_err_t (*f)(httpd_req_t *, httpd_err_code_t)) { (void)h, (void)e, (void)f; return ESP_OK; }
 
 // size: how much arrives; promised: how much the phone said it would send
-static bool post(esp_err_t (*to)(httpd_req_t *), const void *data, size_t size, size_t promised)
+static bool ask(uint8_t what, const void *data, size_t size, size_t promised)
 {
-    httpd_req_t request = {"/", promised};
-    body = data, body_size = size, body_at = 0, status = 0;
-    to(&request);
-    return status == 200;
+    uint8_t piece[PIECE_MOST], answer[PIECE_MOST];
+    for (size_t at = 0; ; ) {
+        size_t n = size - at;
+        if (n > PIECE_MOST - PIECE_HEAD) n = PIECE_MOST - PIECE_HEAD;
+        piece[0] = what, put_number(piece + 1, promised), put_number(piece + 3, at);
+        memcpy(piece + PIECE_HEAD, (const uint8_t *)data + at, n);
+        const size_t got = receive(piece, PIECE_HEAD + n, answer);
+        at += n;
+        if (answer[0] != SAYS_GO_ON) return answered(answer, got);
+        if (at == size) { snprintf(said, sizeof said, "(she waits for the rest)"); return false; }
+    }
 }
-static bool send(int which) { return post(take_pack, content[which], length[which], length[which]); }
-static bool take_off(const char *topic) { return post(remove_pack, topic, strlen(topic), strlen(topic)); }
+static bool send(int which) { return ask(ASK_TAKE, content[which], length[which], length[which]); }
+static bool take_off(const char *topic) { return ask(ASK_REMOVE, topic, strlen(topic), strlen(topic)); }
 
 static bool is_in(const char *pack, size_t size, const char *line)
 {
@@ -172,8 +172,33 @@ static uint8_t *load(const char *name, size_t *size)
     return data;
 }
 
-int main(int count, char **args)  // the brain pack, then the packs in the order above
+// Every kind of nonsense: she refuses it, touches nothing that is not hers, and is fine afterwards
+static void strange_messages(void)
 {
+    static uint8_t was[sizeof flash];
+    memcpy(was, flash, sizeof flash);
+    uint8_t piece[PIECE_MOST + 1], answer[PIECE_MOST];
+    for (int i = 0; i < 2000000; ++i) {
+        const size_t size = dice() % 4 ? dice() % 40 : dice() % sizeof piece;
+        for (size_t k = 0; k < size && k < 64; ++k) piece[k] = dice();
+        if (size > PIECE_HEAD && dice() % 2) piece[0] = dice() % 7, piece[2] = dice() % 17, piece[3] = piece[4] = 0;
+        if (size > PIECE_HEAD && piece[0] == ASK_FINISH) piece[0] = ASK_TAKE;
+        const size_t got = receive(piece, size, answer);
+        assert(got >= PIECE_HEAD && got <= PIECE_MOST && answer[0] <= SAYS_GO_ON);
+    }
+    receive_forget();
+    assert(!memcmp(was, flash, sizeof flash) && !receive_learned() && !receive_done());
+    fprintf(stderr, "2000000 messages of nonsense: nothing happens\n");
+}
+
+int main(int count, char **args)  // the brain pack, then the packs in the order above. Without any: only the nonsense
+{
+    if (count == 1) {
+        memset(flash, 0xff, sizeof flash);
+        if (!freopen("/dev/null", "w", stdout)) return 1;
+        strange_messages();
+        return 0;
+    }
     own = load(args[1], &own_size);
     for (files = 0; files < count - 2; ++files) content[files] = load(args[2 + files], &length[files]);
     assert(files == MANY + SHELF_MOST);
@@ -181,14 +206,16 @@ int main(int count, char **args)  // the brain pack, then the packs in the order
     if (!freopen("/dev/null", "w", stdout)) return 1;  // the toy's own messages
 
     expect(0, 0, 0);
-    post(tell_packs, "", 0, 0);
+    ask(ASK_PACKS, "", 0, 0);
     assert(!strcmp(said, "room 23\n"));
     refused("a stranger's", send(STRANGER));
     refused("ours, but not a pack inside", send(NO_PACK));
-    refused("some text", post(take_pack, "hello", 5, 5));
-    refused("the connection is lost", post(take_pack, content[CATS_1], length[CATS_1] - 100, length[CATS_1]));
-    refused("cut short", post(take_pack, content[CATS_1], length[CATS_1] - 100, length[CATS_1] - 100));
-    refused("too big", post(take_pack, flash, 1 << 20, 1 << 20));
+    refused("some text", ask(ASK_TAKE, "hello", 5, 5));
+    refused("the connection is lost", ask(ASK_TAKE, content[CATS_1], length[CATS_1] - 100, length[CATS_1]));
+    refused("cut short", ask(ASK_TAKE, content[CATS_1], length[CATS_1] - 100, length[CATS_1] - 100));
+    refused("too big", ask(ASK_TAKE, flash, 5000, 5000));
+    refused("too big a promise", ask(ASK_TAKE, flash, 100, UINT16_MAX));
+    refused("something a newer app may ask", ask(77, "", 0, 0));
     assert(!receive_learned());
     int bits = 0;
     for (size_t i = 0; i < length[CATS_1]; i += i < sizeof(Pack) + 8 ? 1 : 29) for (int k = 0; k < 8; ++k, ++bits) {
@@ -217,7 +244,7 @@ int main(int count, char **args)  // the brain pack, then the packs in the order
     expect(2, 2, 2);
     refused("an old copy of the same pack", send(DINOSAURS_2));
     expect(2, 2, 2);
-    post(tell_packs, "", 0, 0);
+    ask(ASK_PACKS, "", 0, 0);
     assert(strstr(said, "cats 1 1\n") && strstr(said, "dinosaurs 2 2\n") && strstr(said, "room 21\n"));
 
     for (int i = 0; i < SHELF_MOST - 1 - 2; ++i) assert(send(MANY + i));
@@ -230,7 +257,7 @@ int main(int count, char **args)  // the brain pack, then the packs in the order
     fprintf(stderr, "%d topics at once; another number of one of them still fits\n", SHELF_MOST - 1);
     assert(take_off("cats") && send(files - 1));
     expect(SHELF_MOST - 1, 1, 1);
-    assert(!post(remove_pack, "", 0, 0) && !take_off("a very long name indeed") && take_off("nothing"));
+    assert(!ask(ASK_REMOVE, "", 0, 0) && !take_off("a very long name indeed") && take_off("nothing"));
 
     // Damaged later, by age: she does without that pack, and can be given it again
     static Placed list[SHELF_MOST];
@@ -241,7 +268,7 @@ int main(int count, char **args)  // the brain pack, then the packs in the order
     assert(number == 0);
     assert(send(DINOSAURS_2));
     expect(SHELF_MOST - 1, 2, 1);
-    assert(!receive_done() && post(finish, "", 0, 0) && receive_done());
+    assert(!receive_done() && ask(ASK_FINISH, "", 0, 0) && receive_done());
     fprintf(stderr, "damaged later: she does without that pack, and takes it again\nALL OK\n");
     return 0;
 }

@@ -1,6 +1,6 @@
 # Checks every push and pull request:
 #   host-tests  the ear and the toy read sound by the same rules, the toy's own C code hears a recording,
-#               the brain gives its 66 expected answers, she tells from the right pack, a bad pack or a loss of power does no harm,
+#               the brain gives its 66 expected answers, she tells from the right pack, a bad pack or a loss of power does no harm, only a phone with the sticker gets in,
 #               and the generated files are up to date
 #   firmware    the toy and its update mode still build with the same ESP-IDF as the PC (v5.5.7)
 # Not run here, because they need the board: the microphone, the speaker, speed and memory.
@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: python -m pip install "numpy>=2.0" "cryptography>=42" "segno>=1.6"
+      - run: python -m pip install "numpy>=2.0" "cryptography>=42" "segno>=1.6" "protobuf>=5"
 
       - name: Generated files are up to date
         run: |
@@ -52,7 +52,7 @@ jobs:
       - name: She knows which packs are inside her
         run: python tests/test_topics.py
 
-      - name: The toy knows the name and password on its sticker
+      - name: The toy knows the phone that has its sticker
         run: python tests/test_label.py
 
       - name: Packs from a phone can do no harm
@@ -65,6 +65,13 @@ jobs:
           tar xjf /tmp/mbedtls.tar.bz2 -C /tmp
           make -C "/tmp/$MBEDTLS" lib -j4 > /dev/null
           python tests/test_shelf.py "/tmp/$MBEDTLS"
+
+      - name: Only a phone with the sticker can talk to the toy
+        run: |
+          git clone --quiet --depth 1 --branch v5.5.7 --filter=blob:none --sparse https://github.com/espressif/esp-idf /tmp/idf
+          git -C /tmp/idf sparse-checkout set components/protocomm components/protobuf-c components/wifi_provisioning/python tools/esp_prov
+          git -C /tmp/idf submodule --quiet update --init --depth 1 components/protobuf-c/protobuf-c
+          python tests/test_bluetooth.py /tmp/idf /tmp/mbedtls-3.6.6
 
   firmware:
     runs-on: ubuntu-24.04
